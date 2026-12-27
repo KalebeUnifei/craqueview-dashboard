@@ -1,0 +1,2785 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<!--
+  CraqueView: dashboard interativo de futebol com dados fictícios.
+  Software livre sob a GNU GPL versão 3 (veja o arquivo LICENSE), sem nenhuma garantia.
+  A carta holográfica adapta "Pokémon Cards CSS", de Simon Goellner (GPL-3.0):
+  github.com/simeydotme/pokemon-cards-css
+-->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CraqueView</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&display=swap">
+<style>
+/* MAPA DO ARQUIVO — atualizar ao adicionar/remover seções grandes
+   16-966     CSS: tokens, cena de fundo, estrutura, componentes, telas
+   968-1061   HTML: cena de fundo, barra superior, centro (field), sidebars
+   1062-1070  IMAGENS opcionais (MEDIA)
+   1071-1236  DADOS: PLAYERS, MARKET_HISTORY (1127), PENALTIES simulado (1184)
+   1237-1481  JS: configuração (posições, CLUB_COLORS, manchas de presença) e utilitários (addTooltip)
+   1482-1526  JS: dados derivados (RANKING, cores dos clubes)
+   1527-1659  JS: render do pódio e da lista
+   1660-2174  JS: carta holográfica e troca; componentes campo3D (1863) e goleiraCard (1924)
+   2175-2386  JS: render da ficha técnica, gráfico de mercado e perfil (2284)
+   2387-2454  JS: render do mapa de presença
+   2455-2520  JS: render das cobranças de pênalti
+   2521-2662  JS: comparação entre dois jogadores (escolha, painel, animações)
+   2663-fim   JS: eventos e inicialização
+*/
+
+/* ---------- Tokens ---------- */
+:root{
+  color-scheme:dark;
+
+  --bg:#08130d;
+  --glass:rgba(14,32,22,.42);
+  --glass-2:rgba(9,24,16,.55);
+  --stroke:rgba(255,255,255,.14);
+  --stroke-2:rgba(255,255,255,.08);
+  --ink:#ffffff;
+  --ink-60:rgba(255,255,255,.62);
+  --ink-40:rgba(255,255,255,.40);
+  --gold:#F5CE3B;
+  --gold-soft:#FFDE6B;
+  --green:#38D98A;
+  --red:#FF6B6B;
+  --orange:#ffa24d;
+  --blue:#4FA3FF;
+
+  --font-body:'Inter','Segoe UI',system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;
+  --font-display:'Sora',var(--font-body);
+  --font-num:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+
+  --fs-display:38px;
+  --fs-title:24px;
+  --fs-body:13px;
+  --fs-label:10px;
+  --fs-brand:15px; /* exclusivo do nome na barra superior */
+
+  --space:15px;
+  --space-half:calc(var(--space) / 2);
+
+  --radius:20px;
+  --radius-control:13px;
+  --radius-avatar:50%;
+  --radius-pill:999px;
+  --shadow:0 20px 50px -22px rgba(0,0,0,.75);
+}
+
+/* ---------- Base ---------- */
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none !important}
+html,body{height:100%}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font:400 var(--fs-body)/1.4 var(--font-body);
+  -webkit-font-smoothing:antialiased;
+  overflow:hidden;
+}
+h1,h2,h3,p,ol,ul,dl,dd{margin:0;padding:0;font-size:inherit}
+ol,ul{list-style:none}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;text-align:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--gold-soft);outline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* ---------- Cena de fundo: estádio à noite, só com gradientes ---------- */
+.scene,.scene-shade{position:fixed;inset:0;z-index:-1;width:100%;height:100%}
+.scene{
+  --light:color-mix(in srgb,var(--gold-soft) 45%,var(--ink));
+  --grass:color-mix(in srgb,var(--green) 30%,var(--bg));
+  background:
+    /* refletores */
+    radial-gradient(9% 7% at 14% 22%,var(--light),transparent),
+    radial-gradient(9% 7% at 86% 22%,var(--light),transparent),
+    radial-gradient(38% 48% at 14% 22%,color-mix(in srgb,var(--light) 38%,transparent),transparent),
+    radial-gradient(38% 48% at 86% 22%,color-mix(in srgb,var(--light) 38%,transparent),transparent),
+    /* luz sobre o gramado */
+    radial-gradient(60% 26% at 50% 88%,color-mix(in srgb,var(--green) 28%,transparent),transparent),
+    /* gramado listrado, da linha do horizonte para baixo */
+    linear-gradient(var(--bg),transparent 12%) 0 100%/100% 28% no-repeat,
+    repeating-linear-gradient(90deg,var(--grass) 0 7vw,color-mix(in srgb,var(--grass) 78%,var(--bg)) 7vw 14vw) 0 100%/100% 28% no-repeat,
+    /* céu e arquibancada */
+    linear-gradient(color-mix(in srgb,var(--blue) 12%,var(--bg)),color-mix(in srgb,var(--blue) 26%,var(--bg)) 45%,var(--bg) 74%);
+}
+.scene-shade{ /* escurece o suficiente para ler o ranking, que não tem painel */
+  background:
+    radial-gradient(60% 75% at 50% 55%,color-mix(in srgb,var(--bg) 45%,transparent),transparent),
+    color-mix(in srgb,var(--bg) 38%,transparent);
+}
+
+/* ---------- Estrutura da página ---------- */
+.app{
+  height:100dvh;
+  padding:var(--space);
+  display:grid;
+  gap:var(--space);
+  grid-template-columns:370px minmax(0,1fr) 370px;
+  grid-template-rows:auto minmax(0,1fr);
+  grid-template-areas:"top top top" "left field right";
+}
+.app{overflow-x:clip} /* os cards saem pelas laterais sem criar rolagem */
+.topbar{grid-area:top}
+.sidebar-left{grid-area:left}
+.field{grid-area:field}
+.sidebar-right{grid-area:right}
+
+/* ---------- Componentes reaproveitados ---------- */
+/* O desfoque fica numa camada própria: no próprio painel, ele seria refeito a cada quadro das animações
+   3D que estão dentro dos cards (caía de ~58 para ~35 quadros por segundo) */
+.glass{
+  position:relative;
+  background:var(--glass);
+  border:1px solid var(--stroke);
+  border-radius:var(--radius);
+  box-shadow:var(--shadow);
+}
+.glass::before{
+  content:"";
+  position:absolute;
+  inset:0;
+  z-index:-1;
+  border-radius:inherit;
+  -webkit-backdrop-filter:blur(20px) saturate(1.25);
+  backdrop-filter:blur(20px) saturate(1.25);
+}
+.label{
+  font-size:var(--fs-label);
+  font-weight:600;
+  line-height:1.2;
+  letter-spacing:.06em;
+  text-transform:uppercase;
+  color:var(--ink-60);
+}
+.num{font-family:var(--font-num);font-variant-numeric:tabular-nums}
+.icon{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+.avatar{ /* --c1 e --c2 vêm da classe do clube, gerada a partir de CLUB_COLORS */
+  flex:none;
+  display:grid;
+  place-items:center;
+  width:36px;
+  height:36px;
+  border:1px solid var(--stroke);
+  border-radius:var(--radius-avatar);
+  background:linear-gradient(135deg,var(--c1),var(--c2));
+  font-size:var(--fs-body);
+  font-weight:700;
+  letter-spacing:.02em;
+  overflow:hidden;
+}
+.avatar-md{width:60px;height:60px;font-size:var(--fs-title)}
+.avatar img{width:100%;height:100%;object-fit:cover}
+.crest{flex:none;width:36px;height:36px;object-fit:contain}
+img.crest{filter:drop-shadow(0 0 1px var(--ink))} /* contorno claro: há brasão azul-marinho e preto sobre fundo escuro */
+.crest-sm{width:24px;margin-block:-4px;height:24px;font-size:var(--fs-label)}
+.with-crest{display:flex;align-items:center;gap:var(--space-half)}
+
+.stat{display:flex;flex-direction:column;gap:4px;min-width:0}
+.stat-value{font-weight:600;overflow-wrap:anywhere}
+.stat-value-lg{font-size:var(--fs-title);font-weight:700;line-height:1.1}
+.unit{font:600 var(--fs-body) var(--font-body);color:var(--ink-60)}
+
+/* Métrica clicável: ordena o ranking. O botão envolve só o valor (ou nada), mas a área de clique e o
+   realce cobrem o bloco inteiro, sem mudar o tamanho de nada */
+.metric{position:relative}
+.metric-hit{color:inherit;font:inherit;letter-spacing:inherit;text-align:inherit}
+.metric-hit::after{
+  content:"";
+  position:absolute;
+  inset:-5px -8px;
+  border:1px solid transparent;
+  border-radius:9px;
+  transition:background-color .15s,border-color .15s;
+}
+.metric-hit:focus-visible{outline:none}
+.metric:hover .metric-hit::after{background:color-mix(in srgb,var(--ink) 8%,transparent);border-color:var(--stroke)}
+.metric-hit:focus-visible::after{border-color:var(--gold)}
+.metric .metric-hit[aria-pressed="true"]::after{background:color-mix(in srgb,var(--gold) 12%,transparent);border-color:color-mix(in srgb,var(--gold) 55%,transparent)}
+.metric > .label{transition:color .15s}
+.metric:hover > .label{color:var(--ink)}
+.metric-inline .metric-hit::after{inset:-2px -4px}
+.rating .metric-hit::after{inset:-1px;border-radius:var(--radius-control)}
+
+/* Botão de filtro */
+.chip{
+  flex:none;
+  display:flex;
+  align-items:center;
+  gap:var(--space-half);
+  height:40px;
+  padding-inline:var(--space);
+  background:var(--glass-2);
+  border:1px solid var(--stroke);
+  border-radius:var(--radius-control);
+  color:var(--ink-60);
+  font-weight:600;
+  transition:color .15s,border-color .15s,background-color .15s,opacity .15s;
+}
+.chip:hover:enabled{border-color:var(--ink-40);color:var(--ink)}
+.chip[aria-pressed="true"],.chip.active{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 18%,var(--glass-2));color:var(--gold-soft)}
+.chip:disabled{opacity:.45;cursor:default}
+.chip .icon{width:15px;height:15px;transition:transform .15s}
+.chip[aria-expanded="true"] .icon{transform:rotate(180deg)}
+
+.tag{ /* aviso sobre a origem do dado: estimado, simulado */
+  flex:none;
+  padding:3px 9px;
+  margin-block:-4px; /* não empurra o título: alinha com os cards sem aviso */
+  border:1px solid color-mix(in srgb,var(--orange) 45%,transparent);
+  border-radius:var(--radius-pill);
+  color:var(--orange);
+}
+
+/* Desenhos em SVG com dica ao passar o mouse (gráfico, campo e goleira) */
+.plot{display:block;width:100%;height:auto;border-radius:9px;touch-action:pan-y}
+.plot-text{fill:var(--ink-60);font:600 var(--fs-label) var(--font-display)}
+.plot-caps{letter-spacing:.04em;text-transform:uppercase}
+.plot-hover{pointer-events:none}
+.plot-tip rect{fill:var(--bg);stroke:var(--stroke)}
+.plot-tip-value{fill:var(--ink);font:600 var(--fs-body) var(--font-body)}
+
+/* ---------- Barra superior ---------- */
+.topbar{
+  z-index:2; /* a lista de clubes abre por cima dos cards */
+  display:flex;
+  flex-wrap:wrap; /* se os filtros não couberem, descem para outra linha */
+  align-items:center;
+  gap:var(--space);
+  padding:var(--space-half) var(--space);
+}
+.brand{display:flex;align-items:center;gap:var(--space-half);font-size:var(--fs-brand);font-weight:700;letter-spacing:-.01em}
+.brand-mark{
+  display:grid;
+  place-items:center;
+  width:34px;
+  height:34px;
+  border-radius:10px;
+  background:linear-gradient(135deg,var(--gold-soft),var(--gold));
+  color:var(--bg);
+}
+.brand-mark .icon{width:22px;height:22px;stroke-width:1.7}
+.search{
+  display:flex;
+  flex:1 1 180px;
+  max-width:340px;
+  align-items:center;
+  margin-left:auto;
+  gap:var(--space-half);
+  min-width:0;
+  height:40px;
+  padding-inline:var(--space);
+  background:var(--glass-2);
+  border:1px solid var(--stroke);
+  border-radius:var(--radius-control);
+  color:var(--ink-60);
+  transition:border-color .15s;
+}
+.search:hover{border-color:var(--ink-40)}
+.search:focus-within{border-color:var(--gold)}
+.search input{
+  flex:1;
+  min-width:0;
+  height:100%;
+  padding:0;
+  background:none;
+  border:0;
+  outline:0;
+  color:var(--ink);
+}
+.search input::placeholder{color:var(--ink-60);opacity:1}
+
+.filters{display:flex;align-items:center;gap:var(--space-half)}
+.club-filter{position:relative}
+.club-menu{ /* lista translúcida: mesmo vidro dos painéis */
+  position:absolute;
+  top:calc(100% + var(--space));
+  right:0;
+  z-index:1;
+  width:300px;
+  overflow:clip; /* clip, e não hidden: hidden ainda pode ser rolado pelo navegador ao focar uma opção */
+}
+.club-options{
+  max-height:var(--menu-room,420px); /* espaço livre até o fim da tela, medido ao abrir */
+  padding:var(--space-half);
+  overflow-y:auto;
+  overscroll-behavior:contain; /* no fim da lista, a roda do mouse não passa para a página */
+  scrollbar-width:thin;
+  scrollbar-color:var(--stroke) transparent;
+}
+.club-option{
+  position:relative; /* prende a caixinha invisível à própria linha */
+  display:grid;
+  grid-template-columns:24px minmax(0,1fr) auto 18px;
+  align-items:center;
+  gap:var(--space-half);
+  padding:var(--space-half);
+  border-radius:9px;
+  cursor:pointer;
+  text-shadow:0 1px 6px var(--bg);
+}
+.club-option .crest{margin-block:0}
+.club-option:hover{background:var(--stroke-2)}
+.club-option:focus-within{outline:2px solid var(--gold);outline-offset:-2px}
+.club-option input{position:absolute;inset:0;margin:0;opacity:0;pointer-events:none}
+.club-option .icon{visibility:hidden;color:var(--gold)}
+.club-option:has(:checked){background:color-mix(in srgb,var(--gold) 18%,transparent)}
+.club-option:has(:checked) .icon{visibility:visible}
+.club-option.none{color:var(--ink-40)}
+.club-count{color:var(--ink-60)}
+
+/* ---------- Centro: palco (carta holográfica + ranking, soltos sobre o fundo) ---------- */
+.field{
+  container:field / inline-size;
+  contain:layout; /* a carta que sai da tela não cria rolagem na página */
+  min-width:0;
+  min-height:0;
+}
+.stage{
+  --holo-w:clamp(150px,34cqi,300px);
+  /* ranking com 60% da largura que ocuparia ao lado da carta (até 560px) e 60% da altura */
+  --rank-w:max(210px,.6 * min(560px,100cqi - var(--holo-w) - var(--space)));
+  display:grid;
+  grid-template-columns:var(--holo-w) var(--rank-w);
+  grid-template-rows:minmax(0,1fr);
+  justify-content:center;
+  align-items:center;
+  gap:var(--space);
+  height:100%;
+}
+@container field (min-width:900px){.stage{column-gap:calc(var(--space) * 3)}}
+.ranking{container:ranking / inline-size;display:flex;flex-direction:column;min-width:0;height:60%;min-height:0;text-shadow:0 1px 6px var(--bg),0 0 2px var(--bg)}
+
+/* ---------- Centro: pódio ---------- */
+.podium{
+  flex:none;
+  display:grid;
+  grid-template-columns:1fr 1.25fr 1fr;
+  align-items:start;
+  gap:var(--space-half);
+  padding-bottom:var(--space-half);
+}
+.podium-place{min-width:0}
+.podium-card:disabled,.row:disabled{opacity:.45;cursor:default} /* escolhendo o rival: o jogador atual não pode ser comparado consigo */
+/* colunas fixas: com filtro pode haver só um ou dois no pódio */
+.podium-1{grid-area:1/2}
+.podium-2{grid-area:1/1}
+.podium-3{grid-area:1/3}
+.value-long{font-size:var(--fs-body);line-height:2}
+/* Sem caixa nem fundo: a colocação aparece pela altura e pelo destaque dourado do primeiro */
+.podium-card{display:flex;flex-direction:column;align-items:center;width:100%;text-align:center}
+.podium-2 .podium-card{padding-top:24px}
+.podium-3 .podium-card{padding-top:36px}
+.podium-name{margin-top:var(--space-half);font-weight:700;line-height:1.15;transition:color .15s}
+.podium-club{margin-top:2px}
+.podium-value{display:flex;flex-direction:column;align-items:center;gap:2px;width:100%;margin-top:var(--space-half)}
+.podium-card:hover:enabled .avatar{border-color:var(--ink)}
+.podium-card[aria-pressed="true"] .podium-name{color:var(--gold-soft)}
+.podium .avatar{width:48px;height:48px;font-size:var(--fs-body);transition:border-color .15s}
+.podium-1 .avatar{width:60px;height:60px;border:2px solid var(--gold)}
+.podium-1 .stat-value-lg{color:var(--gold)}
+@container ranking (max-width:299px){ /* estreito: o nome da métrica fica só no primeiro */
+  .podium-club,.podium-place:not(.podium-1) .podium-value .label{display:none}
+  .value-mid{font-size:var(--fs-body);line-height:1.6}
+}
+
+/* ---------- Centro: lista do ranking ---------- */
+.ranking-panel{flex:0 1 auto;display:flex;flex-direction:column;min-height:0}
+.row{
+  display:grid;
+  grid-template-columns:22px 27px minmax(0,1fr) auto;
+  width:100%;
+  align-items:center;
+  gap:var(--space-half);
+  padding:4px var(--space-half);
+  /* fio de luz que some nas pontas, no lugar da borda de um painel */
+  border-bottom:1px solid;
+  border-image:linear-gradient(90deg,transparent,var(--stroke) 15%,var(--stroke) 85%,transparent) 1;
+}
+.ranking-list{
+  flex:0 1 auto;
+  min-height:0;
+  padding-bottom:var(--space);
+  overflow-y:auto;
+  scrollbar-width:thin;
+  scrollbar-gutter:stable;
+  scrollbar-color:var(--stroke) transparent;
+  mask-image:linear-gradient(#000 calc(100% - 3 * var(--space)),transparent);
+}
+.row .avatar{width:27px;height:27px;font-size:var(--fs-label)}
+@container ranking (max-width:299px){
+  .row{padding-inline:4px;grid-template-columns:16px 27px minmax(0,1fr) auto}
+}
+.row:hover:enabled{background:linear-gradient(90deg,transparent,var(--stroke-2) 15%,var(--stroke-2) 85%,transparent)}
+.row:focus-visible{outline-offset:-2px}
+.row[aria-pressed="true"]{background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--gold) 22%,transparent) 15%,color-mix(in srgb,var(--gold) 22%,transparent) 85%,transparent)}
+.row-pos{color:var(--ink-60)}
+.row-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row-value{font-weight:700}
+.empty{display:flex;flex-direction:column;align-items:center;gap:var(--space);padding:calc(var(--space) * 3) var(--space);text-align:center;color:var(--ink-60)}
+.button{
+  height:40px;
+  padding-inline:var(--space);
+  border-radius:var(--radius-control);
+  background:var(--gold);
+  color:var(--bg);
+  font-weight:700;
+  transition:background-color .15s;
+}
+.button:hover{background:var(--gold-soft)}
+
+/* ---------- Carta holográfica ----------
+   Movimento e camadas de luz adaptados de
+   "Pokémon Cards CSS", de Simon Goellner (@simeydotme): github.com/simeydotme/pokemon-cards-css (GPL-3.0)
+   Aninhamento: .holo-slot (troca vertical) > .holo-wrap (perspectiva) > .holo-float (flutua) > .holo (inclina) */
+.holo-stage{position:relative;align-self:center;min-width:0}
+.holo-stage::after{ /* luz projetada no gramado, parada enquanto a carta flutua */
+  content:'';
+  position:absolute;
+  inset:auto 0 -45px;
+  height:45px;
+  border-radius:50%;
+  background:radial-gradient(closest-side,color-mix(in srgb,var(--gold-soft) 30%,transparent),transparent);
+}
+.holo-slot{position:relative;z-index:1;container:holo / inline-size}
+.holo-wrap{perspective:600px}
+.holo-float{display:grid;transform-style:preserve-3d;will-change:transform}
+@media (prefers-reduced-motion:no-preference){
+  .holo-float{animation:holo-float 5s ease-in-out infinite}
+}
+@keyframes holo-float{0%,100%{transform:translate3d(0,0,.01px)}50%{transform:translate3d(0,-6px,.01px)}}
+.holo-float.interacting{animation-play-state:paused}
+
+.holo{ /* --h (matiz do jogador), --c1 e --c2 (clube) vêm das classes geradas nos dados derivados */
+  --pointer-x:50%;
+  --pointer-y:50%;
+  --pointer-from-center:0;
+  --card-opacity:0;
+  --rotate-x:0deg;
+  --rotate-y:0deg;
+  --background-x:50%;
+  --background-y:50%;
+  --cut:polygon(9% 0,100% 0,100% 92%,91% 100%,0 100%,0 8%);
+  --tone:hsl(var(--h) 85% 62%);
+  --tone-2:hsl(calc(var(--h) + 55) 80% 58%);
+  position:relative;
+  width:100%;
+  aspect-ratio:300/430;
+  border-radius:var(--radius);
+  clip-path:var(--cut);
+  background:
+    radial-gradient(90% 60% at 85% 12%,color-mix(in srgb,var(--tone) 55%,transparent),transparent),
+    radial-gradient(90% 55% at 8% 62%,color-mix(in srgb,var(--tone-2) 38%,transparent),transparent),
+    linear-gradient(180deg,transparent 45%,var(--bg) 92%),
+    linear-gradient(155deg,var(--c1),var(--c2));
+  transform-style:preserve-3d;
+  transform:rotateY(var(--rotate-x)) rotateX(var(--rotate-y));
+  will-change:transform;
+}
+.holo::before{ /* moldura recortada: a cor segue a raridade (rating) */
+  content:'';
+  position:absolute;
+  inset:0;
+  z-index:7;
+  padding:1.5px;
+  border-radius:var(--radius);
+  clip-path:var(--cut);
+  background:linear-gradient(155deg,var(--ink),var(--tier) 40%,color-mix(in srgb,var(--tier) 25%,transparent) 70%,var(--tier));
+  mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);
+  pointer-events:none;
+}
+.tier-gold{--tier:var(--gold)}
+.tier-green{--tier:var(--green)}
+.tier-silver{--tier:var(--ink-60)}
+.holo-foil,.holo-shine,.holo-glare,.holo-edge{position:absolute;inset:0;border-radius:var(--radius);clip-path:var(--cut);pointer-events:none}
+.holo-foil{ /* camada 1: textura com paralaxe, no matiz do jogador */
+  z-index:3;
+  background:repeating-linear-gradient(115deg,
+    transparent 0 8%,
+    color-mix(in srgb,var(--tone) 60%,transparent) 9% 11%,
+    color-mix(in srgb,var(--tone-2) 55%,transparent) 12% 14%,
+    transparent 15% 24%);
+  background-size:220% 220%;
+  background-position:
+    calc(((50% - var(--background-x)) * 2.6) + 50%)
+    calc(((50% - var(--background-y)) * 3.5) + 50%);
+  opacity:calc(.5 + var(--pointer-from-center) * .5);
+  mix-blend-mode:soft-light;
+  transform:translateZ(1px);
+}
+.holo-shine{ /* camada 2: reflexo metálico, que muda com o ângulo */
+  z-index:4;
+  background-image:
+    repeating-linear-gradient(110deg,
+      hsl(var(--h) 60% 14%),hsl(calc(var(--h) + 55) 35% 17%),hsl(calc(var(--h) + 20) 65% 16%),hsl(calc(var(--h) + 110) 45% 17%),hsl(var(--h) 60% 14%)),
+    repeating-linear-gradient(90deg,#000 0,#000 4px,#555 4px,#555 8px);
+  background-position:
+    calc(((50% - var(--background-x)) * 3.2) + 50%) calc(((50% - var(--background-y)) * 4) + 50%),
+    center;
+  background-size:340% 340%,cover;
+  background-blend-mode:overlay;
+  filter:brightness(.9) contrast(2.2) saturate(1.1);
+  mix-blend-mode:color-dodge;
+  opacity:calc(var(--card-opacity) * .55);
+  transform:translateZ(1.2px);
+}
+.holo-glare{ /* camada 3: mancha de luz presa ao cursor */
+  z-index:5;
+  background-image:radial-gradient(farthest-corner circle at var(--pointer-x) var(--pointer-y),
+    hsla(0,0%,100%,.7) 10%,hsla(0,0%,100%,.5) 20%,hsla(0,0%,0%,.5) 90%);
+  opacity:var(--card-opacity);
+  mix-blend-mode:overlay;
+  transform:translateZ(1.41px);
+}
+.holo-edge{z-index:6;box-shadow:0 1px 0 var(--stroke) inset}
+.holo-inner{text-shadow:0 1px 6px var(--bg),0 0 2px var(--bg);position:relative;z-index:2;display:flex;flex-direction:column;height:100%;padding-bottom:var(--space);text-align:center;transform:translateZ(28px)}
+.holo-top{display:flex;align-items:flex-start;justify-content:space-between;padding:var(--space) var(--space) 0 calc(var(--space) * 1.5)}
+.holo-ovr{display:flex;flex-direction:column;align-items:center;gap:4px}
+.holo-ovr-value{font-size:var(--fs-display);font-weight:700;line-height:1;letter-spacing:-.02em;color:color-mix(in srgb,var(--tier) 75%,var(--ink))}
+.holo-pos{font-weight:700;line-height:1}
+.holo-flag{display:block;width:21px;height:14px;border-radius:2px}
+.holo-top .crest{width:15cqw;height:15cqw}
+.holo-photo,.holo-watermark{position:absolute;z-index:-1;pointer-events:none}
+.holo-watermark{inset:14% 10% auto;width:80%;height:46%;object-fit:contain;opacity:.16}
+.holo-photo{inset:5% 0 auto 9%;width:91%;height:62%;object-fit:contain;object-position:50% 100%;mask-image:linear-gradient(#000 62%,transparent 98%)} /* deslocada para a direita: deixa livre a coluna do rating */
+.holo-portrait{position:relative;z-index:-2;text-shadow:none;flex:1;min-height:0;width:100%}
+.holo-mark{fill:var(--ink);fill-opacity:.06;font:700 190px var(--font-body);letter-spacing:-6px}
+.holo-initials{fill:var(--ink);font:700 112px var(--font-body);letter-spacing:-3px;filter:drop-shadow(0 0 18px var(--tone))}
+.holo-name{padding-inline:var(--space);font-size:var(--fs-title);font-weight:700;line-height:1.1;letter-spacing:-.015em}
+.holo-club{margin-top:4px;padding-inline:var(--space)}
+.holo-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--space-half) 2px;margin-top:var(--space);padding-inline:var(--space-half)}
+.holo-stats div{display:flex;flex-direction:column-reverse;gap:2px}
+.holo-stats dd{font-size:var(--fs-title);font-weight:700;line-height:1}
+.holo-stats abbr{text-decoration:none}
+@container holo (max-width:269px){
+  .holo-stats dd,.holo-name{font-size:var(--fs-body)}
+}
+@container holo (max-width:219px){
+  .holo-inner{padding-bottom:9px}
+  .holo-top{padding:9px 9px 0 var(--space)}
+  .holo-ovr-value{font-size:var(--fs-title)}
+  .holo-stats{gap:4px 2px;margin-top:var(--space-half)}
+  .holo-name,.holo-club{padding-inline:4px}
+}
+
+/* ---------- Sidebar: cards ---------- */
+.sidebar{
+  display:flex;
+  flex-direction:column;
+  gap:var(--space);
+  min-height:0;
+  /* avança sobre as margens: a barra de rolagem e a sombra não estreitam nem cortam os cards */
+  width:calc(370px + 2 * var(--space));
+  margin-left:calc(-1 * var(--space));
+  padding-left:var(--space);
+  overflow:hidden auto;
+  scrollbar-width:thin;
+  scrollbar-color:var(--stroke) transparent;
+}
+.card{flex:none;width:370px;display:flex;flex-direction:column;gap:var(--space);padding:var(--space)}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-half)}
+.divided{padding-top:var(--space);border-top:1px solid var(--stroke-2)}
+.grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space)}
+.grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space)}
+
+/* Cards da direita: título fixo e conteúdo com rolagem própria quando falta altura */
+.sidebar-right .card{flex:0 1 auto;min-height:0}
+.sidebar-right #performance-card{flex-shrink:1000;min-height:40%} /* cede altura antes da ficha técnica */
+.card-body{
+  flex:0 1 auto;
+  min-height:0;
+  display:flex;
+  flex-direction:column;
+  gap:var(--space);
+  margin:0 calc(-1 * var(--space)) calc(-1 * var(--space)) -9px; /* a barra de rolagem ocupa a margem do card */
+  padding:0 4px var(--space) 9px; /* à esquerda, espaço para o realce das métricas */
+  overflow:hidden auto;
+  scrollbar-width:thin;
+  scrollbar-gutter:stable;
+  scrollbar-color:var(--stroke) transparent;
+  mask-image:linear-gradient(#000 calc(100% - var(--space)),transparent);
+}
+.card-body > *{flex:none}
+
+/* Ficha técnica */
+.identity{display:flex;align-items:center;gap:var(--space)}
+.identity-name{font-size:var(--fs-title);font-weight:700;line-height:1.15;letter-spacing:-.015em;text-wrap:balance}
+.identity-role{color:var(--ink-60)}
+.expired{color:var(--red)}
+.market{display:flex;flex-direction:column;gap:4px}
+.trend{display:flex;align-items:center;gap:5px;color:var(--ink-60)}
+.trend .icon{width:15px;height:15px}
+.trend-up{color:var(--green)}
+.trend-down{color:var(--red)}
+
+/* Gráfico do histórico de mercado */
+.chart-grid{stroke:var(--stroke)}
+.chart-line{fill:none;stroke:var(--blue);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.chart-dot{fill:var(--series,var(--blue));stroke:var(--bg);stroke-width:2}
+.chart-cross{stroke:var(--ink-40)}
+.chart-value{fill:var(--ink);stroke:var(--bg);stroke-width:3;paint-order:stroke;stroke-linejoin:round}
+
+/* Perfil de desempenho */
+.rating{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:4px var(--space);
+  border:1px solid color-mix(in srgb,var(--gold) 45%,transparent);
+  border-radius:var(--radius-control);
+  background:linear-gradient(90deg,color-mix(in srgb,var(--gold) 4%,transparent),color-mix(in srgb,var(--gold) 20%,transparent));
+}
+.rating-value{font-size:var(--fs-display);font-weight:700;line-height:1;color:var(--gold)}
+
+/* Radar */
+.radar-grid{fill:none;stroke:var(--stroke)}
+.radar-back{fill:var(--glass-2)}
+.radar-area{fill:var(--series,var(--blue));fill-opacity:.35;stroke:var(--series,var(--blue));stroke-width:2;stroke-linejoin:round}
+.radar-metric{cursor:pointer;outline:none}
+.radar-metric rect{fill:transparent;stroke:transparent;transition:fill .15s,stroke .15s}
+.radar-metric:hover rect{fill:color-mix(in srgb,var(--ink) 8%,transparent);stroke:var(--stroke)}
+.radar-metric:hover .plot-text{fill:var(--ink)}
+.radar-metric[aria-pressed="true"] rect{fill:color-mix(in srgb,var(--gold) 12%,transparent);stroke:color-mix(in srgb,var(--gold) 55%,transparent)}
+.radar-metric:focus-visible rect{stroke:var(--gold)}
+.radar-value{fill:var(--ink);font:700 var(--fs-body) var(--font-num)}
+
+/* Medidor de precisão */
+.precision{display:grid;grid-template-columns:minmax(0,1fr) 170px;align-items:center;gap:var(--space)}
+.precision-counts{display:flex;flex-direction:column;gap:var(--space)}
+.gauge{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center}
+.gauge svg{display:block;width:170px;height:92px}
+.gauge-zone{fill:none;stroke-width:10;stroke-opacity:.3}
+.gauge-zone-on{stroke-opacity:1}
+.gauge-low{stroke:var(--red)}
+.gauge-mid{stroke:var(--gold)}
+.gauge-high{stroke:var(--green)}
+.gauge-mark-ring{stroke:var(--bg);stroke-width:8;stroke-linecap:round}
+.gauge-mark{stroke:var(--ink);stroke-width:4;stroke-linecap:round}
+.gauge-value{fill:var(--ink);font:700 var(--fs-title) var(--font-num)}
+
+/* Mapa de presença */
+.pitch{position:relative;container-type:size;aspect-ratio:338/241}
+.pitch .campo3d{--w:min(55.2cqw,76.4cqh);left:-3%} /* maior campo que cabe no card; a perspectiva puxa o bloco para a direita */
+.pitch-end{position:absolute;pointer-events:none}
+.pitch-attack{top:0;left:0}
+.pitch-defense{bottom:0;right:0}
+.c3-lado,.c3-gol,.c3-sombra-gol,.c3-linhas,.c3-sombra{pointer-events:none}
+.c3-zonas{position:absolute;inset:var(--m);display:grid;grid-template:repeat(3,1fr) / repeat(3,1fr)}
+.c3-zonas i:hover{box-shadow:inset 0 0 0 1.5px var(--ink)}
+.presence-foot{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--space)}
+.heat-scale{flex:none;display:flex;align-items:center;gap:var(--space-half)}
+.heat-ramp{width:45px;height:6px;border-radius:var(--radius-pill);background:linear-gradient(90deg,var(--blue),var(--green),var(--gold),var(--red))}
+
+/* CAMPO 3D — Bloco de terra flutuante em CSS puro;
+   --w (largura do campo marcado) é a única medida a mexer, o resto se ajusta sozinho. */
+.campo3d{
+  --w:150px;                                  /* única medida a mexer: largura do campo marcado */
+  --h:calc(var(--w)*1.545);                   /* proporção oficial 68 x 105 m */
+  --m:calc(var(--w)*0.085);                   /* sobra de gramado além das linhas */
+  --bw:calc(var(--w) + var(--m)*2);           /* o bloco é o campo + a sobra dos dois lados */
+  --bh:calc(var(--h) + var(--m)*2);
+  --d:calc(var(--w)*0.0575);                  /* espessura da camada de terra */
+  /* a goleira oficial (7,32 x 2,44 m = 10,8% x 3,6% da largura do campo) some num
+     card desse tamanho: --gol-esc é o exagero proporcional aplicado às duas medidas
+     de uma vez, então ela cresce sem deformar (segue 3:1, como a de verdade) */
+  --gol-esc:1.85;
+  --wgol:calc(var(--w)*0.108*var(--gol-esc));
+  --hgol:calc(var(--w)*0.036*var(--gol-esc));
+  --faixa:calc(var(--w)/8);                   /* largura de uma faixa do corte de grama */
+  --rz:26deg;                                 /* giro no plano (ângulo do campo na tela) */
+  --rx:58deg;                                 /* inclinação (0 = visto de cima, 90 = de lado) */
+  --lw:max(1px, calc(var(--w)*0.0085));       /* espessura das linhas de marcação */
+  --linha:rgba(255,255,255,.66);
+  --borrao:calc(var(--w)*0.052);              /* raio do blur que funde as células de calor */
+  position:relative; margin-inline:auto;
+  /* tamanho projetado na tela, deduzido do próprio ângulo — o card não precisa
+     adivinhar altura: mudar --rz/--rx/--w reajusta a caixa sozinho */
+  width:calc(var(--bw)*cos(var(--rz)) + var(--bh)*sin(var(--rz)));
+  height:calc((var(--bw)*sin(var(--rz)) + var(--bh)*cos(var(--rz)))*cos(var(--rx))
+              + var(--d)*sin(var(--rx)) + var(--hgol)*sin(var(--rx))
+              + var(--w)*0.11);               /* folga embaixo pra poeira cair sem vazar do card */
+  perspective:calc(var(--w)*7); perspective-origin:50% 40%;
+}
+.c3-sombra{ position:absolute; left:50%; top:58%; width:76%; height:46%;
+  transform:translate(-50%,-50%); border-radius:50%; filter:blur(calc(var(--w)*0.06));
+  background:radial-gradient(ellipse at 50% 50%, rgba(0,0,0,.62), rgba(0,0,0,.30) 46%, transparent 72%); }
+.c3-flutua{ position:absolute; left:50%; top:50%; width:var(--bw); height:var(--bh);
+  transform-style:preserve-3d;
+  /* recentraliza: sobe metade da extrusão (que só cresce para baixo na tela) mais
+     metade da folga da poeira, pra toda essa folga sobrar embaixo do bloco */
+  --sobe:calc(var(--d)*sin(var(--rx))*-0.5 - var(--w)*0.055);
+  transform:translate(-50%,-50%) translateY(var(--sobe));
+  animation:c3-bob 7.5s ease-in-out infinite; }
+@keyframes c3-bob{ 50%{ transform:translate(-50%,-50%) translateY(calc(var(--sobe) - 5px)) } }
+@media (prefers-reduced-motion:reduce){ .c3-flutua{ animation:none } }
+.c3-cena{ position:absolute; inset:0; transform-style:preserve-3d;
+  transform:rotateX(var(--rx)) rotateZ(calc(-1*var(--rz))); }
+
+/* --- face de cima: gramado -------------------------------------------------
+   sete camadas, de cima pra baixo: (1) luz do alto-esquerda + vinheta, (2) fios
+   em diagonal, alternando um claro e um escuro, (3+4) tufos claros e escuros em
+   duas malhas de tamanhos diferentes — é o que tira o aspecto de cor chapada,
+   (5) a costura entre faixas, (6) o relevo do rolo do cortador (cada faixa com um
+   lado iluminado e outro na sombra) e (7) as faixas do corte propriamente ditas. */
+.c3-topo{ position:absolute; inset:0; overflow:hidden; border-radius:calc(var(--w)*0.02);
+  background:
+    linear-gradient(115deg, rgba(255,255,255,.11), rgba(255,255,255,0) 42%, rgba(0,0,0,.24)),
+    repeating-linear-gradient(99deg, rgba(255,255,255,.06) 0 1px, rgba(0,0,0,.055) 1px 2.2px, transparent 2.2px 4.5px),
+    repeating-radial-gradient(circle at 30% 35%, rgba(255,255,255,.055) 0 1.1px, transparent 1.9px),
+    repeating-radial-gradient(circle at 68% 66%, rgba(0,0,0,.14) 0 1.2px, transparent 2.1px),
+    repeating-linear-gradient(90deg, rgba(0,0,0,.20) 0 1px, transparent 1px var(--faixa)),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.075) 0, rgba(255,255,255,0) calc(var(--faixa)*.55),
+      rgba(0,0,0,.10) var(--faixa), rgba(0,0,0,0) calc(var(--faixa)*1.55),
+      rgba(255,255,255,.075) calc(var(--faixa)*2)),
+    repeating-linear-gradient(90deg, #26603a 0 var(--faixa), #1f5330 var(--faixa) calc(var(--faixa)*2));
+  background-size:auto, auto, 9px 7px, 13px 11px, auto, auto, auto;
+  box-shadow:inset 0 0 calc(var(--w)*0.12) rgba(0,0,0,.35); }
+
+/* --- nuvem de calor ---------------------------------------------------------
+   mesma escala do heatmap 2D (azul->verde->amarelo->vermelho) e mesma curva de
+   opacidade: some abaixo de ~10% de presença, então o contorno da nuvem fica
+   orgânico em vez de um retângulo pintado. O blur no container é o que funde as
+   células num gradiente contínuo — e como filter achata o 3D, ele precisa ficar
+   AQUI DENTRO da face (que já é plana), nunca no .c3-cena.
+   .c3-pista existe pra que as porcentagens do JS sejam relativas ao campo
+   MARCADO, e não ao bloco inteiro — o JS não sabe que existe sobra de gramado. */
+.c3-pista{ position:absolute; inset:var(--m) }
+.c3-calor{ position:absolute; inset:0; width:100%; height:100%; overflow:visible; filter:blur(var(--borrao)); }
+.c3-brilho{ position:absolute; left:var(--pico-x); top:var(--pico-y); opacity:var(--pico-op);
+  background:radial-gradient(circle, var(--pico-cor) 0%, transparent 70%); width:34%; aspect-ratio:1; border-radius:50%;
+  transform:translate(-50%,-50%); mix-blend-mode:screen; filter:blur(calc(var(--w)*0.09)); }
+.c3-topo.trocando .c3-calor,.c3-topo.trocando .c3-brilho{ animation:c3-entra .45s ease both }
+@keyframes c3-entra{ from{ opacity:0 } to{ opacity:1 } }
+
+/* --- marcações do campo (medidas oficiais em % do campo) ------------------- */
+.c3-linhas{ position:absolute; inset:var(--m); overflow:hidden }
+.c3-linhas i{ position:absolute; border:var(--lw) solid var(--linha) }
+.c3-linhas .borda{ inset:0 }
+.c3-linhas .meio{ left:0; right:0; top:50%; border-width:var(--lw) 0 0 }
+.c3-linhas .circulo{ left:50%; top:50%; width:26.9%; aspect-ratio:1; border-radius:50%;
+  transform:translate(-50%,-50%) }
+.c3-linhas .area{ left:20.35%; width:59.3%; height:15.7% }
+.c3-linhas .pequena{ left:36.55%; width:26.9%; height:5.24% }
+.c3-linhas .n{ top:0 } .c3-linhas .s{ bottom:0 }
+.c3-linhas .canto{ width:4%; aspect-ratio:1; border-radius:50% }      /* vira arco: .c3-linhas corta */
+.c3-linhas .canto.no{ left:-2%; top:-2%} .c3-linhas .canto.ne{ right:-2%; top:-2%}
+.c3-linhas .canto.so{ left:-2%; bottom:-2%} .c3-linhas .canto.se{ right:-2%; bottom:-2%}
+.c3-linhas .ponto{ width:1.7%; aspect-ratio:1; border:0; border-radius:50%; background:var(--linha);
+  left:50%; transform:translate(-50%,-50%) }
+.c3-linhas .ponto.centro{ top:50% } .c3-linhas .ponto.pn{ top:10.5% } .c3-linhas .ponto.ps{ top:89.5% }
+
+/* --- goleiras --------------------------------------------------------------
+   um plano vertical em pé sobre cada linha de fundo: a aresta de baixo fica
+   colada na linha (transform-origin embaixo) e o rotateX(-90deg) levanta o resto
+   pra fora do gramado (+Z). Tamanho em --wgol/--hgol (ver --gol-esc lá em cima).
+   Borda = travessão e postes; o xadrez por dentro = a rede. */
+.c3-gol{ position:absolute; left:calc(var(--m) + var(--w)*0.5 - var(--wgol)*0.5); width:var(--wgol);
+  height:var(--hgol); transform-origin:0 100%; transform:rotateX(-90deg);
+  border:var(--lw) solid rgba(255,255,255,.88); border-bottom:0;
+  background:
+    repeating-linear-gradient(90deg, rgba(255,255,255,.32) 0 .7px, transparent .7px 3.2px),
+    repeating-linear-gradient(0deg,  rgba(255,255,255,.24) 0 .7px, transparent .7px 3.2px),
+    rgba(255,255,255,.05); }
+.c3-gol.n{ top:calc(var(--m) - var(--hgol)) }
+.c3-gol.s{ top:calc(var(--m) + var(--h) - var(--hgol)) }
+
+/* sombra das goleiras no gramado: o retângulo da baliza deitado no chão e
+   cisalhado — skewX empurra a base pro lado à medida que ela se afasta, que é
+   exatamente o que uma luz alta vinda do alto-esquerda faria. Fica DEPOIS das
+   marcações e em multiply, então escurece também a linha de fundo por baixo. */
+.c3-sombra-gol{ position:absolute; left:calc(var(--m) + var(--w)*0.5 - var(--wgol)*0.5); width:var(--wgol);
+  height:calc(var(--hgol)*1.33); transform-origin:0 0; transform:skewX(34deg);
+  mix-blend-mode:multiply; filter:blur(.7px);
+  background:linear-gradient(180deg, rgba(0,0,0,.52), rgba(0,0,0,.44) 35%, rgba(0,0,0,.10)); }
+.c3-sombra-gol.n{ top:var(--m) }
+.c3-sombra-gol.s{ top:calc(var(--m) + var(--h)) }
+
+/* --- paredes de terra -------------------------------------------------------
+   geometria: cada parede nasce colada numa aresta do topo (transform-origin na
+   aresta) e tomba 90° para dentro da profundidade (-Z). A textura é um degradê
+   de solo + duas camadas de grãos em radial-gradient (pedrisco claro e escuro).
+   A faixa de grama viva no topo vem em px, e não em %, pra continuar legível por
+   mais fina que a camada de terra fique.
+
+   ATENÇÃO ao eixo: as duas paredes têm a profundidade em eixos LOCAIS diferentes.
+   Na sul, a profundidade é o eixo y do elemento (altura = --d); na oeste, é o
+   eixo x (largura = --d), porque ela tomba com rotateY. Por isso o degradê do
+   solo é orientado por --ang, e não fixo em 180deg — senão a parede oeste sairia
+   com a grama numa ponta e o subsolo na outra, ao longo do comprimento do campo.
+
+   A borda de baixo é recortada com clip-path num perfil irregular, como se o
+   bloco tivesse sido arrancado do chão — nunca passa de ~38% da espessura, então
+   continua lendo como uma quebra do torrão e não como um serrilhado decorativo. */
+.c3-lado{ position:absolute; --ang:180deg; background:
+    repeating-radial-gradient(circle at 21% 34%, rgba(255,255,255,.09) 0 1px, transparent 1.7px),
+    repeating-radial-gradient(circle at 68% 71%, rgba(0,0,0,.34) 0 1.3px, transparent 2.2px),
+    linear-gradient(var(--ang),
+      #3f7f4b 0 1.6px, #2c5b35 1.6px 2.8px, #6d4c2c 2.8px 40%,
+      #57391f 40% 62%, #3d2716 62% 82%, #2a1a0e 82% 100%);
+  background-size:8px 7px, 11px 6px, auto; }
+.c3-lado.s{ left:0; top:100%; width:var(--bw); height:var(--d);
+  transform-origin:0 0; transform:rotateX(-90deg); filter:brightness(.78);   /* de costas pra luz */
+  clip-path:polygon(0 0, 100% 0, 100% 78%, 96.5% 96%, 93% 70%, 89% 90%, 85.5% 66%, 82% 94%,
+    78% 74%, 74.5% 88%, 71% 64%, 67% 92%, 63.5% 72%, 60% 96%, 56% 68%, 52.5% 86%, 49% 62%,
+    45% 90%, 41.5% 74%, 38% 94%, 34% 66%, 30.5% 88%, 27% 70%, 23% 96%, 19.5% 72%, 16% 84%,
+    12% 64%, 8.5% 92%, 5% 70%, 0 86%); }
+.c3-lado.o{ left:0; top:0; width:var(--d); height:var(--bh); --ang:90deg;
+  transform-origin:0 0; transform:rotateY(90deg);
+  clip-path:polygon(0 0, 84% 0, 66% 3.5%, 92% 7%, 70% 10.5%, 96% 14%, 64% 17.5%, 88% 21%,
+    72% 24.5%, 94% 28%, 62% 31.5%, 90% 35%, 68% 38.5%, 86% 42%, 74% 45.5%, 98% 49%, 66% 52.5%,
+    92% 56%, 70% 59.5%, 84% 63%, 60% 66.5%, 94% 70%, 72% 73.5%, 88% 77%, 64% 80.5%, 96% 84%,
+    68% 87.5%, 90% 91%, 74% 94.5%, 86% 100%, 0 100%); }
+
+/* --- partículas de terra caindo --------------------------------------------
+   ficam FORA da cena 3D, na frente de tudo: são grãos soltos, não precisam de
+   perspectiva, e assim não entram na ordenação de planos do preserve-3d. As
+   posições de origem acompanham à mão a silhueta inferior do bloco (um "V" com o
+   vértice no canto mais próximo) — se --rz/--rx mudarem muito, é aqui que se
+   reencosta a poeira na borda. */
+.c3-poeira{ position:absolute; inset:0; pointer-events:none }
+.c3-poeira i{ position:absolute; width:2px; height:2px; border-radius:50%; opacity:0;
+  background:#5d4127; animation:c3-cai 3.4s linear infinite }
+@keyframes c3-cai{
+  0%  { opacity:0;   transform:translate(0,-3px) scale(1) }
+  14% { opacity:.9 }
+  65% { opacity:.45 }
+  100%{ opacity:0;   transform:translate(3px,15px) scale(.55) }
+}
+.c3-poeira i:nth-child(1){ left:8%;  top:36%; animation-delay:-.2s; animation-duration:3.1s }
+.c3-poeira i:nth-child(2){ left:15%; top:49%; animation-delay:-1.7s; width:1.5px; height:1.5px }
+.c3-poeira i:nth-child(3){ left:23%; top:63%; animation-delay:-.9s; animation-duration:4.1s }
+.c3-poeira i:nth-child(4){ left:31%; top:78%; animation-delay:-2.6s; width:2.5px; height:2.5px }
+.c3-poeira i:nth-child(5){ left:42%; top:94%; animation-delay:-.5s; animation-duration:3.7s }
+.c3-poeira i:nth-child(6){ left:53%; top:90%; animation-delay:-2.1s; width:1.5px; height:1.5px }
+.c3-poeira i:nth-child(7){ left:64%; top:85%; animation-delay:-1.2s; animation-duration:4.4s }
+.c3-poeira i:nth-child(8){ left:76%; top:80%; animation-delay:-3.0s; width:2.5px; height:2.5px }
+.c3-poeira i:nth-child(9){ left:88%; top:76%; animation-delay:-1.5s; animation-duration:3.3s }
+@media (prefers-reduced-motion:reduce){ .c3-poeira{ display:none } }
+
+/* Cobranças de pênalti */
+.goal{position:relative;aspect-ratio:338/146.5}
+.goleira{position:absolute;inset:0;width:100%;height:100%;border-radius:9px}
+.goal-marks .plot{position:absolute;inset:0;height:100%}
+.goal-empty{fill:var(--ink);stroke:var(--bg);stroke-width:5;paint-order:stroke;stroke-linejoin:round;font:600 var(--fs-body) var(--font-body)}
+.kick{stroke:var(--bg);stroke-width:2}
+.kick-gol{fill:var(--green)}
+.kick-defendido{fill:var(--orange)}
+.kick-fora-ring{fill:none;stroke:var(--bg);stroke-width:7;stroke-linecap:round}
+.kick-fora{fill:none;stroke:var(--red);stroke-width:3;stroke-linecap:round}
+.kick-focus{fill:none;stroke:var(--ink);stroke-width:1.5}
+.legend{display:flex;justify-content:space-between;gap:var(--space-half);color:var(--ink-60)}
+.legend li{display:flex;align-items:center;gap:5px}
+.legend svg{flex:none;width:16px;height:16px}
+.legend .num{color:var(--ink);font-weight:600}
+
+/* ---------- Comparação entre dois jogadores: carta | painel | carta ---------- */
+.compare-hint{flex:none;padding-bottom:var(--space);color:var(--gold-soft);font-weight:600;text-align:center;text-wrap:balance}
+.compare-hint:empty{display:none}
+.comparing :is(.search,.filters,.sidebar,.ranking){display:none}
+.app.comparing{height:100dvh;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);grid-template-areas:"top" "field"}
+.comparing .stage{
+  --holo-w:min(300px,23cqi,52dvh);
+  grid-template-columns:var(--holo-w) 370px var(--holo-w); /* painel na largura dos demais cards */
+}
+.sliding :is(.card-body,.ranking-list){mask-image:none} /* o esmaecimento da borda é caro de mover: volta quando o card para */
+.series-a{--series:var(--blue)}
+.series-b{--series:var(--orange)}
+.compare{width:auto;max-height:100%;min-height:0}
+.compare:focus-visible{outline:none} /* só recebe o foco para o leitor de tela anunciar o painel */
+.compare-head{display:flex;justify-content:space-between;gap:var(--space)}
+.compare-name{display:flex;align-items:center;gap:var(--space-half);min-width:0;font-weight:700;line-height:1.15}
+.compare-name.series-b{text-align:right}
+.compare-name svg{flex:none;width:14px;height:14px}
+.compare-radar{height:clamp(180px,27dvh,232px)}
+.compare-table{position:relative;width:100%;border-collapse:collapse;table-layout:fixed}
+.compare-table thead th{position:relative;padding:0}
+.compare-table tbody tr{border-top:1px solid var(--stroke-2)}
+.compare-table tbody :is(th,td){padding:2px 0}
+.compare-table th:nth-child(2){width:46%}
+.compare-table tbody th{text-align:center}
+.compare-table td.series-a{text-align:right}
+.compare-value{ /* a borda existe nos dois lados, para os números ficarem alinhados com ou sem destaque */
+  position:relative;
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  padding:0 9px;
+  border:1px solid transparent;
+  border-radius:var(--radius-pill);
+  color:var(--ink-60);
+  font-weight:600;
+}
+.compare-value .icon{width:12px;height:12px;stroke-width:3;color:var(--series)}
+.compare-win{border-color:color-mix(in srgb,var(--series) 55%,transparent);background:color-mix(in srgb,var(--series) 20%,transparent);color:var(--ink);font-weight:700}
+.compare-tie .compare-value{color:var(--ink)}
+
+/* ---------- Adaptações de tela ---------- */
+@media (max-width:1279px){ /* sem largura para três colunas: os cards da esquerda descem, lado a lado */
+  body{overflow:auto}
+  .app{
+    height:auto;
+    grid-template-columns:minmax(0,1fr) 370px;
+    grid-template-rows:auto max(480px,calc(100dvh - 102px)) auto;
+    grid-template-areas:"top top" "field right" "left left";
+  }
+  .sidebar-left{flex-direction:row;width:auto;margin-left:0;padding-left:0;overflow:visible}
+  .sidebar-left .card{flex:1;width:auto;min-width:0}
+}
+@media (max-width:900px){
+  .search{max-width:none}
+  .filters{position:relative;flex-wrap:wrap;width:100%}
+  .club-filter{position:static}
+  .club-menu{left:0;width:auto;max-width:420px}
+  .app{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"top" "field" "right" "left"}
+  .stage{height:auto}
+  .ranking{height:auto}
+  .ranking-list{max-height:250px}
+  .sidebar{flex-direction:column;width:auto;margin-left:0;padding-left:0;overflow:visible}
+  .sidebar .card,.sidebar-right #performance-card{flex:none;width:100%;min-height:0}
+  .card-body{margin:0;padding:0;overflow:visible;mask-image:none}
+  .app.comparing{height:auto;grid-template-rows:none}
+  .comparing .stage{ /* sem largura para os três lado a lado: as cartas em cima, o painel embaixo */
+    --holo-w:min(300px,(100cqi - var(--space)) / 2);
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    grid-template-rows:none;
+    gap:calc(var(--space) * 3) var(--space);
+    justify-items:center;
+  }
+  .comparing .holo-stage{width:var(--holo-w)}
+  .compare{grid-area:2/1/auto/span 2;width:min(100%,370px)}
+}
+@media (max-width:560px){
+  .topbar{padding-block:var(--space)}
+  .compare-button{margin-left:auto}
+  .search{flex:none;width:100%}
+  .stage{--holo-w:220px;grid-template-columns:minmax(0,1fr);grid-template-rows:none;gap:calc(var(--space) * 3)}
+  .holo-stage{width:var(--holo-w);margin-inline:auto}
+}
+@media (prefers-reduced-motion:reduce){
+  *{transition:none !important}
+}
+</style>
+</head>
+<body>
+
+<div class="scene"></div>
+<div class="scene-shade"></div>
+
+<div class="app">
+
+  <header class="topbar glass">
+    <div class="brand">
+      <span class="brand-mark">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 8l3.8 2.8-1.45 4.45h-4.7L8.2 10.800zM12 8V2.700M15.800 10.800l5-1.700M14.350 15.250l3.200 4.200M9.650 15.250l-3.200 4.200M8.200 10.800l-5-1.700"/></svg>
+      </span>
+      CraqueView
+    </div>
+    <button class="chip compare-button" id="compare-button" type="button">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"/></svg>
+      <span id="compare-label">Comparar</span>
+    </button>
+    <label class="search">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.500 16.500L21 21"/></svg>
+      <span class="sr-only">Buscar jogador, clube ou posição</span>
+      <input id="search" type="search" placeholder="Buscar jogador, clube, posição…" autocomplete="off" spellcheck="false">
+    </label>
+    <div class="filters" role="group" aria-label="Filtros do ranking">
+      <button class="chip" type="button" data-group="attack" aria-pressed="false">Ataque</button>
+      <button class="chip" type="button" data-group="midfield" aria-pressed="false">Meio-campo</button>
+      <button class="chip" type="button" data-group="defense" aria-pressed="false">Defesa</button>
+      <button class="chip" type="button" data-group="keeper" aria-pressed="false">Goleiro</button>
+      <div class="club-filter" id="club-filter">
+        <button class="chip" id="club-button" type="button" aria-expanded="false" aria-controls="club-menu">
+          <span id="club-label">Clubes</span>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <div class="club-menu glass" id="club-menu" hidden>
+          <div class="club-options" id="club-options" role="group" aria-label="Filtrar por clube"></div>
+        </div>
+      </div>
+      <button class="chip" id="clear-filters" type="button" disabled>Limpar</button>
+    </div>
+  </header>
+
+  <main class="field">
+    <h1 class="sr-only">Ranking de jogadores</h1>
+    <div class="stage">
+      <section class="holo-stage" aria-label="Carta do jogador selecionado">
+        <div class="holo-slot" id="holo-slot"><div class="holo-wrap"><div class="holo-float">
+          <article class="holo" id="holo">
+            <div class="holo-foil"></div>
+            <div class="holo-shine"></div>
+            <div class="holo-glare"></div>
+            <div class="holo-inner"></div>
+            <div class="holo-edge"></div>
+          </article>
+        </div></div></div>
+      </section>
+      <div class="ranking">
+        <p class="compare-hint" id="compare-hint" role="status"></p>
+        <ol class="podium" id="podium" aria-label="Pódio: três primeiros colocados"></ol>
+        <section class="ranking-panel" aria-label="Ranking">
+          <p class="sr-only" id="ranking-status" role="status"></p>
+          <ol class="ranking-list" id="ranking-list"></ol>
+          <div class="empty" id="empty" hidden>
+            <p id="empty-text"></p>
+            <button class="button" id="clear-all" type="button">Limpar busca</button>
+          </div>
+        </section>
+      </div>
+      <section class="compare card glass" id="compare-card" tabindex="-1" hidden></section>
+      <section class="holo-stage" id="rival-stage" aria-label="Carta do jogador comparado" hidden>
+        <div class="holo-slot"><div class="holo-wrap"><div class="holo-float">
+          <article class="holo">
+            <div class="holo-foil"></div>
+            <div class="holo-shine"></div>
+            <div class="holo-glare"></div>
+            <div class="holo-inner"></div>
+            <div class="holo-edge"></div>
+          </article>
+        </div></div></div>
+      </section>
+    </div>
+  </main>
+
+  <aside class="sidebar sidebar-right" id="sidebar" aria-label="Jogador em destaque" tabindex="-1">
+    <section class="card glass" id="profile-card" aria-label="Ficha técnica"></section>
+    <section class="card glass" id="performance-card" aria-label="Perfil de Desempenho"></section>
+  </aside>
+
+  <aside class="sidebar sidebar-left" aria-label="Presença em campo e pênaltis">
+    <section class="card glass" id="presence-card" aria-label="Mapa de Presença"></section>
+    <section class="card glass" id="penalty-card" aria-label="Cobranças de Pênalti"></section>
+  </aside>
+
+</div>
+
+<script id="media">
+/* ========== IMAGENS (opcional) ==========
+   Esta versão não traz fotos nem brasões: tudo aparece com as iniciais. Para usar imagens suas, informe o
+   endereço de cada uma:
+   'card/<player_id>'  foto da carta, recortada da cabeça à cintura
+   'face/<player_id>'  rosto do avatar
+   'crest/<clube>'     brasão */
+const MEDIA = {};
+</script>
+<script>
+/* ========== DADOS EMBUTIDOS — um registro por linha ==========
+   Origem: dados/brasileirao_players_2026.csv e dados/market_value_history.csv */
+const PLAYERS = [
+{"player_id":1001,"player_name":"Gabriel Silva","age":28,"nationality":"Brasil","position":"CB","club_name":"Flamengo","club_state":"RJ","club_coach":"Tite","contract_until":"2027-12","height_cm":189,"weight_kg":86,"appearances":22,"minutes_played":1980,"goals":2,"assists":0,"shots_total":45,"shots_on_target":12,"shot_accuracy_pct":26.7,"passes_completed":1450,"passes_total":1680,"pass_accuracy_pct":86.3,"yellow_cards":2,"red_cards":0,"fouls_committed":18,"fouls_suffered":12,"tackles":85,"interceptions":42,"clearances":156,"aerial_duels_won":28,"rating":7.8,"form_rating":7.9,"market_value_millions":45.5,"games_last_5_avg_rating":7.8,"secondary_positions":"LB;RB","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1002,"player_name":"Vinícius Luiz","age":31,"nationality":"Brasil","position":"RB","club_name":"Flamengo","club_state":"RJ","club_coach":"Tite","contract_until":"2026-06","height_cm":181,"weight_kg":79,"appearances":20,"minutes_played":1800,"goals":1,"assists":3,"shots_total":32,"shots_on_target":8,"shot_accuracy_pct":25.0,"passes_completed":980,"passes_total":1120,"pass_accuracy_pct":87.5,"yellow_cards":2,"red_cards":0,"fouls_committed":22,"fouls_suffered":8,"tackles":62,"interceptions":18,"clearances":89,"aerial_duels_won":15,"rating":7.6,"form_rating":7.4,"market_value_millions":28.0,"games_last_5_avg_rating":7.5,"secondary_positions":"","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1003,"player_name":"Thiago Heleno","age":29,"nationality":"Brasil","position":"CB","club_name":"Atlético Paranaense","club_state":"PR","club_coach":"Felipão","contract_until":"2027-12","height_cm":191,"weight_kg":87,"appearances":21,"minutes_played":1890,"goals":1,"assists":0,"shots_total":28,"shots_on_target":5,"shot_accuracy_pct":17.9,"passes_completed":1320,"passes_total":1520,"pass_accuracy_pct":86.8,"yellow_cards":2,"red_cards":0,"fouls_committed":25,"fouls_suffered":14,"tackles":79,"interceptions":38,"clearances":142,"aerial_duels_won":31,"rating":7.9,"form_rating":8.1,"market_value_millions":38.2,"games_last_5_avg_rating":8.0,"secondary_positions":"LB","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1004,"player_name":"Felipe Melo","age":36,"nationality":"Brasil","position":"CM","club_name":"Fluminense","club_state":"RJ","club_coach":"Mano Menezes","contract_until":"2026-12","height_cm":184,"weight_kg":82,"appearances":19,"minutes_played":1520,"goals":0,"assists":2,"shots_total":18,"shots_on_target":3,"shot_accuracy_pct":16.7,"passes_completed":1100,"passes_total":1280,"pass_accuracy_pct":85.9,"yellow_cards":4,"red_cards":2,"fouls_committed":28,"fouls_suffered":5,"tackles":68,"interceptions":25,"clearances":45,"aerial_duels_won":8,"rating":7.4,"form_rating":7.2,"market_value_millions":12.5,"games_last_5_avg_rating":7.3,"secondary_positions":"LW;CB","second_yellow_cards":1,"straight_red_cards":1},
+{"player_id":1005,"player_name":"Arrascaeta","age":29,"nationality":"Uruguai","position":"CM","club_name":"Flamengo","club_state":"RJ","club_coach":"Tite","contract_until":"2027-06","height_cm":178,"weight_kg":72,"appearances":22,"minutes_played":1870,"goals":4,"assists":6,"shots_total":48,"shots_on_target":18,"shot_accuracy_pct":37.5,"passes_completed":1380,"passes_total":1540,"pass_accuracy_pct":89.6,"yellow_cards":1,"red_cards":0,"fouls_committed":15,"fouls_suffered":22,"tackles":34,"interceptions":8,"clearances":12,"aerial_duels_won":5,"rating":8.1,"form_rating":8.3,"market_value_millions":52.0,"games_last_5_avg_rating":8.2,"secondary_positions":"","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1006,"player_name":"Pedro Rocha","age":26,"nationality":"Brasil","position":"FW","club_name":"Botafogo","club_state":"RJ","club_coach":"Artur Jorge","contract_until":"2027-12","height_cm":183,"weight_kg":78,"appearances":21,"minutes_played":1650,"goals":12,"assists":4,"shots_total":64,"shots_on_target":28,"shot_accuracy_pct":43.8,"passes_completed":320,"passes_total":450,"pass_accuracy_pct":71.1,"yellow_cards":1,"red_cards":0,"fouls_committed":12,"fouls_suffered":18,"tackles":8,"interceptions":2,"clearances":8,"aerial_duels_won":3,"rating":8.4,"form_rating":8.6,"market_value_millions":58.0,"games_last_5_avg_rating":8.5,"secondary_positions":"RW","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1007,"player_name":"Júnior Santos","age":25,"nationality":"Brasil","position":"FW","club_name":"Botafogo","club_state":"RJ","club_coach":"Artur Jorge","contract_until":"2027-12","height_cm":182,"weight_kg":75,"appearances":20,"minutes_played":1540,"goals":10,"assists":3,"shots_total":56,"shots_on_target":25,"shot_accuracy_pct":44.6,"passes_completed":280,"passes_total":420,"pass_accuracy_pct":66.7,"yellow_cards":1,"red_cards":0,"fouls_committed":14,"fouls_suffered":16,"tackles":5,"interceptions":1,"clearances":6,"aerial_duels_won":2,"rating":8.2,"form_rating":8.4,"market_value_millions":48.0,"games_last_5_avg_rating":8.3,"secondary_positions":"LW;RW","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1008,"player_name":"Savinho","age":24,"nationality":"Brasil","position":"RW","club_name":"Cruzeiro","club_state":"MG","club_coach":"Fernando Diniz","contract_until":"2027-12","height_cm":175,"weight_kg":68,"appearances":23,"minutes_played":1920,"goals":8,"assists":6,"shots_total":52,"shots_on_target":22,"shot_accuracy_pct":42.3,"passes_completed":980,"passes_total":1120,"pass_accuracy_pct":87.5,"yellow_cards":1,"red_cards":0,"fouls_committed":10,"fouls_suffered":20,"tackles":15,"interceptions":4,"clearances":5,"aerial_duels_won":2,"rating":8.3,"form_rating":8.5,"market_value_millions":72.0,"games_last_5_avg_rating":8.4,"secondary_positions":"","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1009,"player_name":"Neymar Jr","age":32,"nationality":"Brasil","position":"LW","club_name":"Santos","club_state":"SP","club_coach":"Odair Hellmann","contract_until":"2026-06","height_cm":175,"weight_kg":68,"appearances":8,"minutes_played":520,"goals":2,"assists":1,"shots_total":28,"shots_on_target":10,"shot_accuracy_pct":35.7,"passes_completed":180,"passes_total":240,"pass_accuracy_pct":75.0,"yellow_cards":0,"red_cards":0,"fouls_committed":6,"fouls_suffered":12,"tackles":3,"interceptions":1,"clearances":2,"aerial_duels_won":1,"rating":7.7,"form_rating":7.6,"market_value_millions":85.0,"games_last_5_avg_rating":7.6,"secondary_positions":"FW","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1010,"player_name":"Rodrygo","age":23,"nationality":"Brasil","position":"RW","club_name":"Real Madrid","club_state":"ESP","club_coach":"Carlo Ancelotti","contract_until":"2028-06","height_cm":180,"weight_kg":75,"appearances":5,"minutes_played":180,"goals":1,"assists":0,"shots_total":12,"shots_on_target":5,"shot_accuracy_pct":41.7,"passes_completed":65,"passes_total":85,"pass_accuracy_pct":76.5,"yellow_cards":0,"red_cards":0,"fouls_committed":2,"fouls_suffered":4,"tackles":1,"interceptions":0,"clearances":1,"aerial_duels_won":0,"rating":7.5,"form_rating":7.3,"market_value_millions":95.0,"games_last_5_avg_rating":7.4,"secondary_positions":"CM;FW","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1011,"player_name":"Marilson","age":27,"nationality":"Brasil","position":"LB","club_name":"São Paulo","club_state":"SP","club_coach":"Thiago Carpini","contract_until":"2027-12","height_cm":180,"weight_kg":76,"appearances":20,"minutes_played":1800,"goals":0,"assists":2,"shots_total":24,"shots_on_target":6,"shot_accuracy_pct":25.0,"passes_completed":1050,"passes_total":1210,"pass_accuracy_pct":86.8,"yellow_cards":2,"red_cards":1,"fouls_committed":20,"fouls_suffered":15,"tackles":71,"interceptions":24,"clearances":67,"aerial_duels_won":12,"rating":7.7,"form_rating":7.8,"market_value_millions":35.0,"games_last_5_avg_rating":7.7,"secondary_positions":"","second_yellow_cards":1,"straight_red_cards":0},
+{"player_id":1012,"player_name":"Wendel","age":23,"nationality":"Brasil","position":"CM","club_name":"Zenit","club_state":"RUS","club_coach":"Sergei Semak","contract_until":"2027-12","height_cm":183,"weight_kg":78,"appearances":14,"minutes_played":980,"goals":2,"assists":1,"shots_total":32,"shots_on_target":8,"shot_accuracy_pct":25.0,"passes_completed":680,"passes_total":780,"pass_accuracy_pct":87.2,"yellow_cards":2,"red_cards":0,"fouls_committed":16,"fouls_suffered":8,"tackles":28,"interceptions":12,"clearances":8,"aerial_duels_won":4,"rating":7.8,"form_rating":7.9,"market_value_millions":75.0,"games_last_5_avg_rating":7.8,"secondary_positions":"CB","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1013,"player_name":"Igor Gomes","age":24,"nationality":"Brasil","position":"CM","club_name":"Corinthians","club_state":"SP","club_coach":"Mano Menezes","contract_until":"2027-12","height_cm":178,"weight_kg":71,"appearances":22,"minutes_played":1760,"goals":3,"assists":4,"shots_total":38,"shots_on_target":12,"shot_accuracy_pct":31.6,"passes_completed":1220,"passes_total":1380,"pass_accuracy_pct":88.4,"yellow_cards":2,"red_cards":0,"fouls_committed":18,"fouls_suffered":14,"tackles":42,"interceptions":16,"clearances":15,"aerial_duels_won":7,"rating":8.0,"form_rating":8.1,"market_value_millions":42.0,"games_last_5_avg_rating":8.0,"secondary_positions":"LW;RW","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1014,"player_name":"Yuri Alberto","age":22,"nationality":"Brasil","position":"FW","club_name":"Corinthians","club_state":"SP","club_coach":"Mano Menezes","contract_until":"2027-06","height_cm":183,"weight_kg":76,"appearances":19,"minutes_played":1420,"goals":9,"assists":2,"shots_total":48,"shots_on_target":21,"shot_accuracy_pct":43.8,"passes_completed":250,"passes_total":380,"pass_accuracy_pct":65.8,"yellow_cards":1,"red_cards":0,"fouls_committed":11,"fouls_suffered":19,"tackles":4,"interceptions":0,"clearances":7,"aerial_duels_won":2,"rating":8.1,"form_rating":8.3,"market_value_millions":55.0,"games_last_5_avg_rating":8.2,"secondary_positions":"","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1015,"player_name":"Gustavo Scarpa","age":28,"nationality":"Brasil","position":"CM","club_name":"Palmeiras","club_state":"SP","club_coach":"Abel Ferreira","contract_until":"2027-12","height_cm":180,"weight_kg":74,"appearances":21,"minutes_played":1820,"goals":5,"assists":5,"shots_total":42,"shots_on_target":15,"shot_accuracy_pct":35.7,"passes_completed":1380,"passes_total":1540,"pass_accuracy_pct":89.6,"yellow_cards":1,"red_cards":0,"fouls_committed":12,"fouls_suffered":16,"tackles":25,"interceptions":8,"clearances":10,"aerial_duels_won":4,"rating":8.2,"form_rating":8.3,"market_value_millions":60.0,"games_last_5_avg_rating":8.2,"secondary_positions":"CB","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1016,"player_name":"Raphael Veiga","age":27,"nationality":"Brasil","position":"CM","club_name":"Palmeiras","club_state":"SP","club_coach":"Abel Ferreira","contract_until":"2027-12","height_cm":178,"weight_kg":72,"appearances":23,"minutes_played":1950,"goals":4,"assists":7,"shots_total":38,"shots_on_target":14,"shot_accuracy_pct":36.8,"passes_completed":1420,"passes_total":1580,"pass_accuracy_pct":89.9,"yellow_cards":2,"red_cards":0,"fouls_committed":14,"fouls_suffered":18,"tackles":28,"interceptions":10,"clearances":12,"aerial_duels_won":5,"rating":8.3,"form_rating":8.4,"market_value_millions":58.0,"games_last_5_avg_rating":8.3,"secondary_positions":"LW;CB","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1017,"player_name":"Dudu","age":32,"nationality":"Brasil","position":"RW","club_name":"Palmeiras","club_state":"SP","club_coach":"Abel Ferreira","contract_until":"2027-12","height_cm":177,"weight_kg":70,"appearances":20,"minutes_played":1680,"goals":6,"assists":5,"shots_total":44,"shots_on_target":18,"shot_accuracy_pct":40.9,"passes_completed":920,"passes_total":1080,"pass_accuracy_pct":85.2,"yellow_cards":2,"red_cards":0,"fouls_committed":16,"fouls_suffered":14,"tackles":12,"interceptions":3,"clearances":8,"aerial_duels_won":2,"rating":8.0,"form_rating":8.1,"market_value_millions":42.0,"games_last_5_avg_rating":8.0,"secondary_positions":"","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1018,"player_name":"Richard Ríos","age":22,"nationality":"Colômbia","position":"CM","club_name":"Palmeiras","club_state":"SP","club_coach":"Abel Ferreira","contract_until":"2027-12","height_cm":181,"weight_kg":73,"appearances":15,"minutes_played":1080,"goals":1,"assists":2,"shots_total":22,"shots_on_target":6,"shot_accuracy_pct":27.3,"passes_completed":750,"passes_total":860,"pass_accuracy_pct":87.2,"yellow_cards":1,"red_cards":0,"fouls_committed":14,"fouls_suffered":10,"tackles":32,"interceptions":14,"clearances":12,"aerial_duels_won":3,"rating":7.9,"form_rating":8.0,"market_value_millions":68.0,"games_last_5_avg_rating":7.9,"secondary_positions":"CB","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1019,"player_name":"Vinicius Junior","age":24,"nationality":"Brasil","position":"LW","club_name":"Real Madrid","club_state":"ESP","club_coach":"Carlo Ancelotti","contract_until":"2028-06","height_cm":180,"weight_kg":73,"appearances":18,"minutes_played":1440,"goals":12,"assists":5,"shots_total":56,"shots_on_target":28,"shot_accuracy_pct":50.0,"passes_completed":620,"passes_total":800,"pass_accuracy_pct":77.5,"yellow_cards":0,"red_cards":0,"fouls_committed":8,"fouls_suffered":14,"tackles":18,"interceptions":7,"clearances":5,"aerial_duels_won":3,"rating":8.5,"form_rating":8.6,"market_value_millions":165.0,"games_last_5_avg_rating":8.5,"secondary_positions":"CM;LB","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1020,"player_name":"Alisson","age":31,"nationality":"Brasil","position":"CB","club_name":"Liverpool","club_state":"ENG","club_coach":"Jürgen Klopp","contract_until":"2027-12","height_cm":188,"weight_kg":88,"appearances":22,"minutes_played":1980,"goals":1,"assists":0,"shots_total":34,"shots_on_target":8,"shot_accuracy_pct":23.5,"passes_completed":1680,"passes_total":1920,"pass_accuracy_pct":87.5,"yellow_cards":2,"red_cards":0,"fouls_committed":20,"fouls_suffered":8,"tackles":92,"interceptions":48,"clearances":168,"aerial_duels_won":35,"rating":8.0,"form_rating":8.1,"market_value_millions":38.0,"games_last_5_avg_rating":8.0,"secondary_positions":"","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1021,"player_name":"Militão","age":25,"nationality":"Brasil","position":"CB","club_name":"Real Madrid","club_state":"ESP","club_coach":"Carlo Ancelotti","contract_until":"2028-12","height_cm":188,"weight_kg":85,"appearances":20,"minutes_played":1800,"goals":0,"assists":1,"shots_total":28,"shots_on_target":6,"shot_accuracy_pct":21.4,"passes_completed":1420,"passes_total":1620,"pass_accuracy_pct":87.7,"yellow_cards":2,"red_cards":0,"fouls_committed":18,"fouls_suffered":10,"tackles":84,"interceptions":40,"clearances":145,"aerial_duels_won":32,"rating":8.1,"form_rating":8.2,"market_value_millions":85.0,"games_last_5_avg_rating":8.1,"secondary_positions":"LB","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1022,"player_name":"Marquinhos","age":29,"nationality":"Brasil","position":"CB","club_name":"Paris SG","club_state":"FRA","club_coach":"Luis Enrique","contract_until":"2027-12","height_cm":187,"weight_kg":84,"appearances":19,"minutes_played":1710,"goals":1,"assists":0,"shots_total":25,"shots_on_target":5,"shot_accuracy_pct":20.0,"passes_completed":1380,"passes_total":1560,"pass_accuracy_pct":88.5,"yellow_cards":1,"red_cards":0,"fouls_committed":16,"fouls_suffered":9,"tackles":76,"interceptions":36,"clearances":128,"aerial_duels_won":28,"rating":8.2,"form_rating":8.3,"market_value_millions":62.0,"games_last_5_avg_rating":8.2,"secondary_positions":"RB;LB","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1023,"player_name":"Thiago Silva","age":39,"nationality":"Brasil","position":"CB","club_name":"Fluminense","club_state":"RJ","club_coach":"Mano Menezes","contract_until":"2026-12","height_cm":183,"weight_kg":80,"appearances":18,"minutes_played":1620,"goals":0,"assists":1,"shots_total":20,"shots_on_target":3,"shot_accuracy_pct":15.0,"passes_completed":1280,"passes_total":1460,"pass_accuracy_pct":87.7,"yellow_cards":1,"red_cards":0,"fouls_committed":14,"fouls_suffered":6,"tackles":68,"interceptions":35,"clearances":118,"aerial_duels_won":22,"rating":7.8,"form_rating":7.9,"market_value_millions":8.0,"games_last_5_avg_rating":7.8,"secondary_positions":"","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1024,"player_name":"Casemiro","age":32,"nationality":"Brasil","position":"CM","club_name":"Manchester Utd","club_state":"ENG","club_coach":"Erik ten Hag","contract_until":"2027-12","height_cm":184,"weight_kg":82,"appearances":21,"minutes_played":1680,"goals":2,"assists":0,"shots_total":32,"shots_on_target":8,"shot_accuracy_pct":25.0,"passes_completed":1220,"passes_total":1380,"pass_accuracy_pct":88.4,"yellow_cards":3,"red_cards":0,"fouls_committed":22,"fouls_suffered":8,"tackles":64,"interceptions":28,"clearances":18,"aerial_duels_won":6,"rating":7.9,"form_rating":8.0,"market_value_millions":48.0,"games_last_5_avg_rating":7.9,"secondary_positions":"CB","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1025,"player_name":"Paquetá","age":26,"nationality":"Brasil","position":"CM","club_name":"West Ham","club_state":"ENG","club_coach":"Julen Lopetegui","contract_until":"2028-12","height_cm":181,"weight_kg":76,"appearances":22,"minutes_played":1760,"goals":3,"assists":4,"shots_total":38,"shots_on_target":12,"shot_accuracy_pct":31.6,"passes_completed":1340,"passes_total":1520,"pass_accuracy_pct":88.2,"yellow_cards":1,"red_cards":0,"fouls_committed":14,"fouls_suffered":12,"tackles":35,"interceptions":12,"clearances":12,"aerial_duels_won":5,"rating":8.1,"form_rating":8.2,"market_value_millions":72.0,"games_last_5_avg_rating":8.1,"secondary_positions":"LW;RW","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1026,"player_name":"Richarlison","age":26,"nationality":"Brasil","position":"FW","club_name":"Tottenham","club_state":"ENG","club_coach":"Ange Postecoglou","contract_until":"2027-12","height_cm":183,"weight_kg":78,"appearances":18,"minutes_played":1320,"goals":6,"assists":3,"shots_total":44,"shots_on_target":18,"shot_accuracy_pct":40.9,"passes_completed":380,"passes_total":520,"pass_accuracy_pct":73.1,"yellow_cards":1,"red_cards":0,"fouls_committed":10,"fouls_suffered":14,"tackles":6,"interceptions":2,"clearances":5,"aerial_duels_won":2,"rating":8.0,"form_rating":8.1,"market_value_millions":68.0,"games_last_5_avg_rating":8.0,"secondary_positions":"","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1027,"player_name":"Felipe Anderson","age":31,"nationality":"Brasil","position":"LW","club_name":"Lazio","club_state":"ITA","club_coach":"Marco Baroni","contract_until":"2026-12","height_cm":180,"weight_kg":74,"appearances":15,"minutes_played":1020,"goals":4,"assists":2,"shots_total":28,"shots_on_target":10,"shot_accuracy_pct":35.7,"passes_completed":580,"passes_total":680,"pass_accuracy_pct":85.3,"yellow_cards":0,"red_cards":0,"fouls_committed":8,"fouls_suffered":10,"tackles":8,"interceptions":2,"clearances":4,"aerial_duels_won":1,"rating":7.7,"form_rating":7.6,"market_value_millions":22.0,"games_last_5_avg_rating":7.6,"secondary_positions":"FW","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1028,"player_name":"Éverton Ribeiro","age":36,"nationality":"Brasil","position":"CM","club_name":"Bahia","club_state":"BA","club_coach":"Rogério Ceni","contract_until":"2026-12","height_cm":178,"weight_kg":71,"appearances":16,"minutes_played":1200,"goals":1,"assists":2,"shots_total":18,"shots_on_target":4,"shot_accuracy_pct":22.2,"passes_completed":980,"passes_total":1120,"pass_accuracy_pct":87.5,"yellow_cards":1,"red_cards":0,"fouls_committed":10,"fouls_suffered":8,"tackles":22,"interceptions":8,"clearances":6,"aerial_duels_won":3,"rating":7.4,"form_rating":7.3,"market_value_millions":6.5,"games_last_5_avg_rating":7.3,"secondary_positions":"LW;CB","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1029,"player_name":"Guilherme Arana","age":26,"nationality":"Brasil","position":"LB","club_name":"Atlético Mineiro","club_state":"MG","club_coach":"Gabriel Milito","contract_until":"2027-12","height_cm":181,"weight_kg":74,"appearances":21,"minutes_played":1890,"goals":1,"assists":1,"shots_total":22,"shots_on_target":6,"shot_accuracy_pct":27.3,"passes_completed":1120,"passes_total":1280,"pass_accuracy_pct":87.5,"yellow_cards":2,"red_cards":0,"fouls_committed":18,"fouls_suffered":12,"tackles":65,"interceptions":20,"clearances":58,"aerial_duels_won":8,"rating":7.8,"form_rating":7.9,"market_value_millions":48.0,"games_last_5_avg_rating":7.8,"secondary_positions":"","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1030,"player_name":"Guga","age":25,"nationality":"Brasil","position":"RB","club_name":"Atlético Mineiro","club_state":"MG","club_coach":"Gabriel Milito","contract_until":"2027-12","height_cm":182,"weight_kg":76,"appearances":20,"minutes_played":1800,"goals":0,"assists":2,"shots_total":18,"shots_on_target":4,"shot_accuracy_pct":22.2,"passes_completed":1050,"passes_total":1200,"pass_accuracy_pct":87.5,"yellow_cards":2,"red_cards":0,"fouls_committed":20,"fouls_suffered":10,"tackles":72,"interceptions":18,"clearances":64,"aerial_duels_won":10,"rating":7.7,"form_rating":7.8,"market_value_millions":42.0,"games_last_5_avg_rating":7.7,"secondary_positions":"CB","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1031,"player_name":"Hulk","age":37,"nationality":"Brasil","position":"FW","club_name":"Atlético Mineiro","club_state":"MG","club_coach":"Gabriel Milito","contract_until":"2027-06","height_cm":188,"weight_kg":88,"appearances":18,"minutes_played":1440,"goals":8,"assists":2,"shots_total":54,"shots_on_target":24,"shot_accuracy_pct":44.4,"passes_completed":420,"passes_total":580,"pass_accuracy_pct":72.4,"yellow_cards":1,"red_cards":0,"fouls_committed":16,"fouls_suffered":12,"tackles":8,"interceptions":1,"clearances":6,"aerial_duels_won":4,"rating":7.8,"form_rating":7.9,"market_value_millions":15.0,"games_last_5_avg_rating":7.9,"secondary_positions":"LW;RW","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1032,"player_name":"Igor","age":23,"nationality":"Brasil","position":"CB","club_name":"Atlético Mineiro","club_state":"MG","club_coach":"Gabriel Milito","contract_until":"2027-12","height_cm":189,"weight_kg":86,"appearances":22,"minutes_played":1980,"goals":0,"assists":0,"shots_total":32,"shots_on_target":6,"shot_accuracy_pct":18.8,"passes_completed":1520,"passes_total":1720,"pass_accuracy_pct":88.4,"yellow_cards":3,"red_cards":1,"fouls_committed":24,"fouls_suffered":10,"tackles":88,"interceptions":42,"clearances":156,"aerial_duels_won":38,"rating":7.9,"form_rating":8.0,"market_value_millions":52.0,"games_last_5_avg_rating":7.9,"secondary_positions":"","second_yellow_cards":1,"straight_red_cards":0},
+{"player_id":1033,"player_name":"Alan Franco","age":26,"nationality":"Equador","position":"CM","club_name":"Atlético Mineiro","club_state":"MG","club_coach":"Gabriel Milito","contract_until":"2027-12","height_cm":178,"weight_kg":70,"appearances":21,"minutes_played":1890,"goals":1,"assists":1,"shots_total":28,"shots_on_target":6,"shot_accuracy_pct":21.4,"passes_completed":1380,"passes_total":1560,"pass_accuracy_pct":88.5,"yellow_cards":2,"red_cards":0,"fouls_committed":20,"fouls_suffered":14,"tackles":45,"interceptions":18,"clearances":14,"aerial_duels_won":6,"rating":8.0,"form_rating":8.1,"market_value_millions":38.0,"games_last_5_avg_rating":8.0,"secondary_positions":"CB","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1034,"player_name":"Éverson","age":29,"nationality":"Brasil","position":"GK","club_name":"Atlético Mineiro","club_state":"MG","club_coach":"Gabriel Milito","contract_until":"2027-12","height_cm":188,"weight_kg":82,"appearances":22,"minutes_played":1980,"goals":0,"assists":0,"shots_total":0,"shots_on_target":0,"shot_accuracy_pct":0.0,"passes_completed":450,"passes_total":520,"pass_accuracy_pct":86.5,"yellow_cards":0,"red_cards":0,"fouls_committed":0,"fouls_suffered":0,"tackles":0,"interceptions":2,"clearances":12,"aerial_duels_won":0,"rating":8.1,"form_rating":8.2,"market_value_millions":42.0,"games_last_5_avg_rating":8.1,"secondary_positions":"","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1035,"player_name":"Gonzalo Plata","age":24,"nationality":"Equador","position":"RW","club_name":"Real Valladolid","club_state":"ESP","club_coach":"Paulo Pezzolano","contract_until":"2026-12","height_cm":175,"weight_kg":68,"appearances":12,"minutes_played":840,"goals":3,"assists":2,"shots_total":28,"shots_on_target":12,"shot_accuracy_pct":42.9,"passes_completed":420,"passes_total":520,"pass_accuracy_pct":80.8,"yellow_cards":0,"red_cards":0,"fouls_committed":8,"fouls_suffered":10,"tackles":6,"interceptions":2,"clearances":3,"aerial_duels_won":1,"rating":7.8,"form_rating":7.9,"market_value_millions":35.0,"games_last_5_avg_rating":7.8,"secondary_positions":"","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1036,"player_name":"Diego Costa","age":36,"nationality":"Espanha","position":"FW","club_name":"Grêmio","club_state":"RS","club_coach":"Renato Portaluppi","contract_until":"2026-12","height_cm":184,"weight_kg":85,"appearances":8,"minutes_played":480,"goals":3,"assists":0,"shots_total":24,"shots_on_target":12,"shot_accuracy_pct":50.0,"passes_completed":180,"passes_total":280,"pass_accuracy_pct":64.3,"yellow_cards":1,"red_cards":0,"fouls_committed":10,"fouls_suffered":6,"tackles":2,"interceptions":0,"clearances":4,"aerial_duels_won":2,"rating":7.6,"form_rating":7.5,"market_value_millions":8.0,"games_last_5_avg_rating":7.5,"secondary_positions":"RW","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1037,"player_name":"Campaz","age":27,"nationality":"Colômbia","position":"LW","club_name":"Grêmio","club_state":"RS","club_coach":"Renato Portaluppi","contract_until":"2027-12","height_cm":177,"weight_kg":70,"appearances":19,"minutes_played":1480,"goals":5,"assists":3,"shots_total":38,"shots_on_target":16,"shot_accuracy_pct":42.1,"passes_completed":720,"passes_total":850,"pass_accuracy_pct":84.7,"yellow_cards":1,"red_cards":0,"fouls_committed":12,"fouls_suffered":14,"tackles":12,"interceptions":4,"clearances":6,"aerial_duels_won":2,"rating":8.0,"form_rating":8.1,"market_value_millions":48.0,"games_last_5_avg_rating":8.0,"secondary_positions":"CM;LB","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1038,"player_name":"Soteldo","age":25,"nationality":"Venezuela","position":"RW","club_name":"Grêmio","club_state":"RS","club_coach":"Renato Portaluppi","contract_until":"2027-06","height_cm":170,"weight_kg":66,"appearances":14,"minutes_played":1050,"goals":4,"assists":2,"shots_total":32,"shots_on_target":14,"shot_accuracy_pct":43.8,"passes_completed":580,"passes_total":720,"pass_accuracy_pct":80.6,"yellow_cards":0,"red_cards":0,"fouls_committed":8,"fouls_suffered":12,"tackles":8,"interceptions":2,"clearances":4,"aerial_duels_won":1,"rating":8.1,"form_rating":8.2,"market_value_millions":62.0,"games_last_5_avg_rating":8.1,"secondary_positions":"","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1039,"player_name":"Moisés","age":28,"nationality":"Brasil","position":"LW","club_name":"Botafogo","club_state":"RJ","club_coach":"Artur Jorge","contract_until":"2027-12","height_cm":180,"weight_kg":75,"appearances":22,"minutes_played":1760,"goals":6,"assists":4,"shots_total":42,"shots_on_target":18,"shot_accuracy_pct":42.9,"passes_completed":820,"passes_total":960,"pass_accuracy_pct":85.4,"yellow_cards":1,"red_cards":0,"fouls_committed":10,"fouls_suffered":16,"tackles":14,"interceptions":3,"clearances":8,"aerial_duels_won":2,"rating":8.1,"form_rating":8.2,"market_value_millions":58.0,"games_last_5_avg_rating":8.1,"secondary_positions":"FW","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1040,"player_name":"Romildo Dias","age":34,"nationality":"Brasil","position":"CB","club_name":"Santos","club_state":"SP","club_coach":"Odair Hellmann","contract_until":"2026-12","height_cm":188,"weight_kg":86,"appearances":15,"minutes_played":1350,"goals":1,"assists":0,"shots_total":24,"shots_on_target":4,"shot_accuracy_pct":16.7,"passes_completed":1120,"passes_total":1280,"pass_accuracy_pct":87.5,"yellow_cards":2,"red_cards":0,"fouls_committed":16,"fouls_suffered":8,"tackles":62,"interceptions":28,"clearances":108,"aerial_duels_won":18,"rating":7.5,"form_rating":7.4,"market_value_millions":12.0,"games_last_5_avg_rating":7.4,"secondary_positions":"RB;LB","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1041,"player_name":"Sousa","age":22,"nationality":"Brasil","position":"CM","club_name":"Flamengo","club_state":"RJ","club_coach":"Tite","contract_until":"2028-12","height_cm":180,"weight_kg":74,"appearances":14,"minutes_played":980,"goals":1,"assists":2,"shots_total":24,"shots_on_target":6,"shot_accuracy_pct":25.0,"passes_completed":720,"passes_total":840,"pass_accuracy_pct":85.7,"yellow_cards":1,"red_cards":0,"fouls_committed":12,"fouls_suffered":8,"tackles":28,"interceptions":12,"clearances":10,"aerial_duels_won":4,"rating":7.8,"form_rating":7.9,"market_value_millions":42.0,"games_last_5_avg_rating":7.8,"secondary_positions":"","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1042,"player_name":"Bruno Guimarães","age":26,"nationality":"Brasil","position":"CM","club_name":"Newcastle","club_state":"ENG","club_coach":"Eddie Howe","contract_until":"2028-12","height_cm":181,"weight_kg":75,"appearances":20,"minutes_played":1680,"goals":2,"assists":1,"shots_total":32,"shots_on_target":8,"shot_accuracy_pct":25.0,"passes_completed":1280,"passes_total":1460,"pass_accuracy_pct":87.7,"yellow_cards":1,"red_cards":0,"fouls_committed":16,"fouls_suffered":10,"tackles":46,"interceptions":20,"clearances":12,"aerial_duels_won":6,"rating":8.0,"form_rating":8.1,"market_value_millions":92.0,"games_last_5_avg_rating":8.0,"secondary_positions":"CB","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1043,"player_name":"Lucas Paquetá","age":26,"nationality":"Brasil","position":"CM","club_name":"West Ham","club_state":"ENG","club_coach":"Julen Lopetegui","contract_until":"2028-12","height_cm":181,"weight_kg":76,"appearances":22,"minutes_played":1760,"goals":3,"assists":4,"shots_total":38,"shots_on_target":12,"shot_accuracy_pct":31.6,"passes_completed":1340,"passes_total":1520,"pass_accuracy_pct":88.2,"yellow_cards":1,"red_cards":0,"fouls_committed":14,"fouls_suffered":12,"tackles":35,"interceptions":12,"clearances":12,"aerial_duels_won":5,"rating":8.1,"form_rating":8.2,"market_value_millions":72.0,"games_last_5_avg_rating":8.1,"secondary_positions":"LW;RW","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1044,"player_name":"Ney","age":26,"nationality":"Brasil","position":"FW","club_name":"Al-Hilal","club_state":"ARA","club_coach":"Jorge Jesus","contract_until":"2027-06","height_cm":175,"weight_kg":68,"appearances":16,"minutes_played":1120,"goals":6,"assists":3,"shots_total":42,"shots_on_target":18,"shot_accuracy_pct":42.9,"passes_completed":620,"passes_total":780,"pass_accuracy_pct":79.5,"yellow_cards":1,"red_cards":0,"fouls_committed":8,"fouls_suffered":14,"tackles":8,"interceptions":2,"clearances":6,"aerial_duels_won":2,"rating":8.1,"form_rating":8.2,"market_value_millions":95.0,"games_last_5_avg_rating":8.1,"secondary_positions":"","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1045,"player_name":"Claudinho","age":26,"nationality":"Brasil","position":"CM","club_name":"Zenit","club_state":"RUS","club_coach":"Sergei Semak","contract_until":"2027-12","height_cm":177,"weight_kg":71,"appearances":18,"minutes_played":1440,"goals":4,"assists":3,"shots_total":32,"shots_on_target":12,"shot_accuracy_pct":37.5,"passes_completed":1080,"passes_total":1240,"pass_accuracy_pct":87.1,"yellow_cards":1,"red_cards":0,"fouls_committed":14,"fouls_suffered":12,"tackles":32,"interceptions":14,"clearances":14,"aerial_duels_won":5,"rating":8.0,"form_rating":8.1,"market_value_millions":68.0,"games_last_5_avg_rating":8.0,"secondary_positions":"CB","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1046,"player_name":"Murilo","age":24,"nationality":"Brasil","position":"CB","club_name":"Nottm Forest","club_state":"ENG","club_coach":"Chris Wood","contract_until":"2029-12","height_cm":189,"weight_kg":86,"appearances":12,"minutes_played":1080,"goals":0,"assists":0,"shots_total":18,"shots_on_target":4,"shot_accuracy_pct":22.2,"passes_completed":860,"passes_total":980,"pass_accuracy_pct":87.8,"yellow_cards":1,"red_cards":0,"fouls_committed":14,"fouls_suffered":6,"tackles":68,"interceptions":28,"clearances":92,"aerial_duels_won":18,"rating":7.8,"form_rating":7.9,"market_value_millions":62.0,"games_last_5_avg_rating":7.8,"secondary_positions":"RB;LB","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1047,"player_name":"Antonio Carlos","age":30,"nationality":"Brasil","position":"CB","club_name":"Nottm Forest","club_state":"ENG","club_coach":"Chris Wood","contract_until":"2027-12","height_cm":190,"weight_kg":87,"appearances":20,"minutes_played":1800,"goals":1,"assists":0,"shots_total":28,"shots_on_target":6,"shot_accuracy_pct":21.4,"passes_completed":1380,"passes_total":1560,"pass_accuracy_pct":88.5,"yellow_cards":1,"red_cards":0,"fouls_committed":18,"fouls_suffered":8,"tackles":78,"interceptions":36,"clearances":126,"aerial_duels_won":28,"rating":7.9,"form_rating":8.0,"market_value_millions":45.0,"games_last_5_avg_rating":7.9,"secondary_positions":"","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1048,"player_name":"Kleberson","age":25,"nationality":"Brasil","position":"CM","club_name":"PSV","club_state":"HOL","club_coach":"Peter Bosz","contract_until":"2026-12","height_cm":181,"weight_kg":76,"appearances":16,"minutes_played":1280,"goals":2,"assists":2,"shots_total":28,"shots_on_target":10,"shot_accuracy_pct":35.7,"passes_completed":1020,"passes_total":1180,"pass_accuracy_pct":86.4,"yellow_cards":1,"red_cards":0,"fouls_committed":10,"fouls_suffered":8,"tackles":24,"interceptions":10,"clearances":8,"aerial_duels_won":4,"rating":7.9,"form_rating":8.0,"market_value_millions":55.0,"games_last_5_avg_rating":7.9,"secondary_positions":"CB","second_yellow_cards":0,"straight_red_cards":0},
+{"player_id":1049,"player_name":"Igor Vinhas","age":28,"nationality":"Brasil","position":"CB","club_name":"Vasco","club_state":"RJ","club_coach":"Rafael Paiva","contract_until":"2027-12","height_cm":190,"weight_kg":87,"appearances":20,"minutes_played":1800,"goals":1,"assists":0,"shots_total":26,"shots_on_target":4,"shot_accuracy_pct":15.4,"passes_completed":1320,"passes_total":1500,"pass_accuracy_pct":88.0,"yellow_cards":2,"red_cards":1,"fouls_committed":20,"fouls_suffered":10,"tackles":80,"interceptions":38,"clearances":140,"aerial_duels_won":32,"rating":7.8,"form_rating":7.9,"market_value_millions":38.0,"games_last_5_avg_rating":7.8,"secondary_positions":"LB;RB","second_yellow_cards":0,"straight_red_cards":1},
+{"player_id":1050,"player_name":"Crucho","age":30,"nationality":"Brasil","position":"FW","club_name":"Vasco","club_state":"RJ","club_coach":"Rafael Paiva","contract_until":"2026-12","height_cm":182,"weight_kg":78,"appearances":18,"minutes_played":1320,"goals":7,"assists":2,"shots_total":46,"shots_on_target":20,"shot_accuracy_pct":43.5,"passes_completed":340,"passes_total":480,"pass_accuracy_pct":70.8,"yellow_cards":1,"red_cards":0,"fouls_committed":12,"fouls_suffered":14,"tackles":6,"interceptions":1,"clearances":8,"aerial_duels_won":2,"rating":7.9,"form_rating":8.0,"market_value_millions":28.0,"games_last_5_avg_rating":7.9,"secondary_positions":"","second_yellow_cards":0,"straight_red_cards":0},
+];
+
+const MARKET_HISTORY = [
+{"player_id":1001,"history":[["2024-08",64.5],["2025-02",54.8],["2025-08",46.6],["2026-02",39.6],["2026-05",42.8],["2026-08",45.5]]},
+{"player_id":1002,"history":[["2024-08",48.9],["2025-02",39.8],["2025-08",32.5],["2026-02",26.6],["2026-05",27.5],["2026-08",28.0]]},
+{"player_id":1003,"history":[["2024-08",64.3],["2025-02",50.2],["2025-08",39.4],["2026-02",39.4],["2026-05",39.0],["2026-08",38.2]]},
+{"player_id":1004,"history":[["2024-08",25.7],["2025-02",19.3],["2025-08",14.6],["2026-02",14.0],["2026-05",13.3],["2026-08",12.5]]},
+{"player_id":1005,"history":[["2024-08",80.9],["2025-02",58.4],["2025-08",53.8],["2026-02",49.3],["2026-05",45.0],["2026-08",52.0]]},
+{"player_id":1006,"history":[["2024-08",87.1],["2025-02",77.0],["2025-08",67.9],["2026-02",59.8],["2026-05",52.5],["2026-08",58.0]]},
+{"player_id":1007,"history":[["2024-08",69.9],["2025-02",59.1],["2025-08",50.0],["2026-02",42.3],["2026-05",45.4],["2026-08",48.0]]},
+{"player_id":1008,"history":[["2024-08",128.6],["2025-02",104.1],["2025-08",84.6],["2026-02",69.0],["2026-05",70.9],["2026-08",72.0]]},
+{"player_id":1009,"history":[["2024-08",146.5],["2025-02",113.8],["2025-08",89.0],["2026-02",88.5],["2026-05",87.1],["2026-08",85.0]]},
+{"player_id":1010,"history":[["2024-08",200.2],["2025-02",149.5],["2025-08",112.6],["2026-02",107.1],["2026-05",101.2],["2026-08",95.0]]},
+{"player_id":1011,"history":[["2024-08",55.7],["2025-02",40.0],["2025-08",36.7],["2026-02",33.5],["2026-05",30.4],["2026-08",35.0]]},
+{"player_id":1012,"history":[["2024-08",115.3],["2025-02",101.4],["2025-08",89.0],["2026-02",78.0],["2026-05",68.2],["2026-08",75.0]]},
+{"player_id":1013,"history":[["2024-08",62.5],["2025-02",52.6],["2025-08",44.3],["2026-02",37.3],["2026-05",39.9],["2026-08",42.0]]},
+{"player_id":1014,"history":[["2024-08",100.5],["2025-02",81.0],["2025-08",65.5],["2026-02",53.2],["2026-05",54.4],["2026-08",55.0]]},
+{"player_id":1015,"history":[["2024-08",106.0],["2025-02",82.0],["2025-08",63.8],["2026-02",63.1],["2026-05",61.8],["2026-08",60.0]]},
+{"player_id":1016,"history":[["2024-08",98.1],["2025-02",72.9],["2025-08",69.6],["2026-02",65.9],["2026-05",62.0],["2026-08",58.0]]},
+{"player_id":1017,"history":[["2024-08",68.5],["2025-02",49.0],["2025-08",44.7],["2026-02",40.6],["2026-05",36.7],["2026-08",42.0]]},
+{"player_id":1018,"history":[["2024-08",107.2],["2025-02",93.8],["2025-08",81.9],["2026-02",71.4],["2026-05",62.2],["2026-08",68.0]]},
+{"player_id":1019,"history":[["2024-08",252.0],["2025-02",210.9],["2025-08",176.7],["2026-02",148.2],["2026-05",157.5],["2026-08",165.0]]},
+{"player_id":1020,"history":[["2024-08",71.2],["2025-02",57.1],["2025-08",46.0],["2026-02",37.2],["2026-05",37.8],["2026-08",38.0]]},
+{"player_id":1021,"history":[["2024-08",153.7],["2025-02",118.3],["2025-08",91.7],["2026-02",90.2],["2026-05",87.9],["2026-08",85.0]]},
+{"player_id":1022,"history":[["2024-08",107.7],["2025-02",79.7],["2025-08",75.6],["2026-02",71.2],["2026-05",66.6],["2026-08",62.0]]},
+{"player_id":1023,"history":[["2024-08",13.3],["2025-02",9.5],["2025-08",8.6],["2026-02",7.8],["2026-05",7.0],["2026-08",8.0]]},
+{"player_id":1024,"history":[["2024-08",77.4],["2025-02",67.4],["2025-08",58.6],["2026-02",50.9],["2026-05",44.1],["2026-08",48.0]]},
+{"player_id":1025,"history":[["2024-08",112.8],["2025-02",93.9],["2025-08",78.3],["2026-02",65.4],["2026-05",69.1],["2026-08",72.0]]},
+{"player_id":1026,"history":[["2024-08",102.4],["2025-02",81.7],["2025-08",65.5],["2026-02",67.1],["2026-05",67.9],["2026-08",68.0]]},
+{"player_id":1027,"history":[["2024-08",40.7],["2025-02",31.2],["2025-08",24.1],["2026-02",23.6],["2026-05",22.9],["2026-08",22.0]]},
+{"player_id":1028,"history":[["2024-08",11.5],["2025-02",8.5],["2025-08",8.0],["2026-02",7.5],["2026-05",7.0],["2026-08",6.5]]},
+{"player_id":1029,"history":[["2024-08",82.2],["2025-02",58.3],["2025-08",52.6],["2026-02",47.3],["2026-05",42.4],["2026-08",48.0]]},
+{"player_id":1030,"history":[["2024-08",69.4],["2025-02",60.1],["2025-08",52.0],["2026-02",44.9],["2026-05",38.8],["2026-08",42.0]]},
+{"player_id":1031,"history":[["2024-08",24.1],["2025-02",20.0],["2025-08",16.6],["2026-02",13.8],["2026-05",14.5],["2026-08",15.0]]},
+{"player_id":1032,"history":[["2024-08",80.5],["2025-02",63.9],["2025-08",51.0],["2026-02",51.9],["2026-05",52.2],["2026-08",52.0]]},
+{"player_id":1033,"history":[["2024-08",72.0],["2025-02",54.9],["2025-08",42.2],["2026-02",41.1],["2026-05",39.7],["2026-08",38.0]]},
+{"player_id":1034,"history":[["2024-08",76.4],["2025-02",56.0],["2025-08",52.6],["2026-02",49.1],["2026-05",45.5],["2026-08",42.0]]},
+{"player_id":1035,"history":[["2024-08",61.5],["2025-02",43.4],["2025-08",39.0],["2026-02",34.9],["2026-05",31.1],["2026-08",35.0]]},
+{"player_id":1036,"history":[["2024-08",13.5],["2025-02",11.6],["2025-08",10.0],["2026-02",8.6],["2026-05",7.4],["2026-08",8.0]]},
+{"player_id":1037,"history":[["2024-08",79.0],["2025-02",65.1],["2025-08",53.8],["2026-02",44.5],["2026-05",46.5],["2026-08",48.0]]},
+{"player_id":1038,"history":[["2024-08",98.2],["2025-02",77.6],["2025-08",61.6],["2026-02",62.4],["2026-05",62.5],["2026-08",62.0]]},
+{"player_id":1039,"history":[["2024-08",112.5],["2025-02",85.4],["2025-08",65.3],["2026-02",63.3],["2026-05",60.8],["2026-08",58.0]]},
+{"player_id":1040,"history":[["2024-08",22.5],["2025-02",16.4],["2025-08",15.3],["2026-02",14.2],["2026-05",13.1],["2026-08",12.0]]},
+{"player_id":1041,"history":[["2024-08",75.5],["2025-02",53.1],["2025-08",47.4],["2026-02",42.2],["2026-05",37.5],["2026-08",42.0]]},
+{"player_id":1042,"history":[["2024-08",125.7],["2025-02",107.7],["2025-08",92.2],["2026-02",78.9],["2026-05",85.9],["2026-08",92.0]]},
+{"player_id":1043,"history":[["2024-08",121.4],["2025-02",99.5],["2025-08",81.8],["2026-02",67.4],["2026-05",70.1],["2026-08",72.0]]},
+{"player_id":1044,"history":[["2024-08",154.3],["2025-02",121.3],["2025-08",95.9],["2026-02",96.6],["2026-05",96.3],["2026-08",95.0]]},
+{"player_id":1045,"history":[["2024-08",135.0],["2025-02",102.0],["2025-08",77.7],["2026-02",74.9],["2026-05",71.6],["2026-08",68.0]]},
+{"player_id":1046,"history":[["2024-08",118.3],["2025-02",86.0],["2025-08",79.9],["2026-02",73.8],["2026-05",67.8],["2026-08",62.0]]},
+{"player_id":1047,"history":[["2024-08",83.0],["2025-02",58.1],["2025-08",51.6],["2026-02",45.7],["2026-05",40.4],["2026-08",45.0]]},
+{"player_id":1048,"history":[["2024-08",77.1],["2025-02",65.7],["2025-08",56.0],["2026-02",47.7],["2026-05",51.6],["2026-08",55.0]]},
+{"player_id":1049,"history":[["2024-08",65.6],["2025-02",53.5],["2025-08",43.8],["2026-02",35.9],["2026-05",37.2],["2026-08",38.0]]},
+{"player_id":1050,"history":[["2024-08",46.4],["2025-02",36.3],["2025-08",28.6],["2026-02",28.7],["2026-05",28.5],["2026-08",28.0]]},
+];
+
+/* SIMULADO: os CSVs não trazem pênaltis. Os totais respeitam gols e chutes reais de cada jogador, mas
+   as cobranças são fictícias. Para usar dados reais, basta trocar este bloco mantendo o formato
+   [resultado, x, y]: x vai de 0 (trave esquerda de quem cobra) a 1 (direita); y, de 0 (chão) a 1 (travessão).
+   Fora desse intervalo, a bola não foi no gol. */
+const PENALTIES = [
+{"player_id":1001,"kicks":[]},
+{"player_id":1002,"kicks":[]},
+{"player_id":1003,"kicks":[]},
+{"player_id":1004,"kicks":[]},
+{"player_id":1005,"kicks":[["gol",0.23,0.52]]},
+{"player_id":1006,"kicks":[["gol",0.22,0.71],["gol",0.45,0.75],["gol",0.57,0.64],["gol",0.78,0.40],["defendido",0.49,0.43]]},
+{"player_id":1007,"kicks":[["gol",0.84,0.17],["gol",0.75,0.64],["gol",0.88,0.48]]},
+{"player_id":1008,"kicks":[["gol",0.53,0.54],["gol",0.87,0.55],["defendido",0.44,0.45]]},
+{"player_id":1009,"kicks":[]},
+{"player_id":1010,"kicks":[]},
+{"player_id":1011,"kicks":[]},
+{"player_id":1012,"kicks":[]},
+{"player_id":1013,"kicks":[["gol",0.78,0.57],["fora",0.61,1.19]]},
+{"player_id":1014,"kicks":[["gol",0.53,0.34],["gol",0.17,0.68],["gol",0.79,0.34],["defendido",0.33,0.36],["defendido",0.71,0.40],["fora",1.07,0.67]]},
+{"player_id":1015,"kicks":[["gol",0.76,0.22],["gol",0.10,0.32],["defendido",0.47,0.32],["fora",0.53,1.20]]},
+{"player_id":1016,"kicks":[["gol",0.12,0.41],["gol",0.81,0.82],["fora",-0.09,0.75]]},
+{"player_id":1017,"kicks":[["gol",0.10,0.59],["gol",0.90,0.61],["defendido",0.27,0.28]]},
+{"player_id":1018,"kicks":[]},
+{"player_id":1019,"kicks":[["gol",0.71,0.24],["gol",0.20,0.17],["gol",0.22,0.73],["gol",0.09,0.54],["defendido",0.55,0.22]]},
+{"player_id":1020,"kicks":[]},
+{"player_id":1021,"kicks":[]},
+{"player_id":1022,"kicks":[]},
+{"player_id":1023,"kicks":[]},
+{"player_id":1024,"kicks":[]},
+{"player_id":1025,"kicks":[["gol",0.88,0.64],["defendido",0.76,0.62],["defendido",0.65,0.25],["fora",0.87,1.18]]},
+{"player_id":1026,"kicks":[["gol",0.87,0.82],["gol",0.73,0.79],["defendido",0.56,0.61],["fora",0.19,1.18]]},
+{"player_id":1027,"kicks":[["gol",0.86,0.29],["fora",0.51,1.20]]},
+{"player_id":1028,"kicks":[]},
+{"player_id":1029,"kicks":[]},
+{"player_id":1030,"kicks":[]},
+{"player_id":1031,"kicks":[["gol",0.56,0.49],["gol",0.21,0.80],["gol",0.87,0.75]]},
+{"player_id":1032,"kicks":[]},
+{"player_id":1033,"kicks":[]},
+{"player_id":1034,"kicks":[]},
+{"player_id":1035,"kicks":[["gol",0.14,0.34],["defendido",0.25,0.50]]},
+{"player_id":1036,"kicks":[["gol",0.13,0.52],["defendido",0.50,0.39],["defendido",0.65,0.58]]},
+{"player_id":1037,"kicks":[["gol",0.56,0.28],["gol",0.76,0.21],["defendido",0.55,0.52]]},
+{"player_id":1038,"kicks":[["gol",0.74,0.18]]},
+{"player_id":1039,"kicks":[["gol",0.73,0.36],["gol",0.89,0.83],["defendido",0.45,0.37],["fora",-0.07,0.63]]},
+{"player_id":1040,"kicks":[]},
+{"player_id":1041,"kicks":[]},
+{"player_id":1042,"kicks":[]},
+{"player_id":1043,"kicks":[["gol",0.88,0.64],["defendido",0.76,0.62],["defendido",0.65,0.25],["fora",0.87,1.18]]},
+{"player_id":1044,"kicks":[["gol",0.90,0.57],["fora",0.66,1.21]]},
+{"player_id":1045,"kicks":[["gol",0.89,0.76],["gol",0.07,0.23],["defendido",0.45,0.25],["defendido",0.57,0.26],["fora",0.88,1.22]]},
+{"player_id":1046,"kicks":[]},
+{"player_id":1047,"kicks":[]},
+{"player_id":1048,"kicks":[]},
+{"player_id":1049,"kicks":[]},
+{"player_id":1050,"kicks":[["gol",0.84,0.25],["gol",0.26,0.58],["defendido",0.54,0.16]]},
+];
+
+/* ========== CONFIGURAÇÃO ========== */
+const POSITIONS = {
+  GK:{label:'Goleiro',abbr:'GOL',alias:''},
+  CB:{label:'Zagueiro',abbr:'ZAG',alias:'zaga'},
+  RB:{label:'Lateral-direito',abbr:'LD',alias:'lateral direita'},
+  LB:{label:'Lateral-esquerdo',abbr:'LE',alias:'lateral esquerda'},
+  CM:{label:'Meio-campista',abbr:'MC',alias:'meia meio campo'},
+  RW:{label:'Ponta-direita',abbr:'PD',alias:''},
+  LW:{label:'Ponta-esquerda',abbr:'PE',alias:''},
+  FW:{label:'Atacante',abbr:'ATA',alias:'ataque'},
+};
+
+/* Número de um jogador numa métrica, para ordenar e comparar; null = não tem */
+const metricValue = (key, p) => (METRICS[key].order ?? (player => player[key]))(p);
+
+/* Filtro de posição: usa a posição principal do jogador */
+const POSITION_GROUPS = {
+  attack:['FW', 'LW', 'RW'],
+  midfield:['CM'],
+  defense:['CB', 'LB', 'RB'],
+  keeper:['GK'],
+};
+
+/* Métricas que ordenam o ranking. label: cabeçalho e pódio (curto); name: por extenso;
+   text: valor formatado; order: número usado na ordenação, quando não é o próprio campo.
+   order devolve null para quem não tem a métrica: vai sempre para o fim */
+const METRICS = {
+  rating:{label:'Rating geral', name:'rating geral', text:p => fmt(p.rating, 1)},
+  market_value_millions:{label:'Valor (mi)', name:'valor de mercado', text:p => fmt(p.market_value_millions, 1)},
+  contract_until:{label:'Contrato até', name:'fim do contrato', text:p => parsePeriod(p.contract_until).text, order:p => parsePeriod(p.contract_until).index},
+  height_cm:{label:'Altura (m)', name:'altura', text:p => fmt(p.height_cm / 100, 2)},
+  weight_kg:{label:'Peso (kg)', name:'peso', text:p => fmt(p.weight_kg)},
+  age:{label:'Idade', name:'idade', text:p => fmt(p.age)},
+  goals:{label:'Gols', name:'gols', text:p => fmt(p.goals)},
+  assists:{label:'Assistências', name:'assistências', text:p => fmt(p.assists)},
+  tackles:{label:'Desarmes', name:'desarmes', text:p => fmt(p.tackles)},
+  clearances:{label:'Cortes', name:'cortes', text:p => fmt(p.clearances)},
+  shots_total:{label:'Chutes', name:'chutes totais', text:p => fmt(p.shots_total)},
+  shots_on_target:{label:'No alvo', name:'chutes no alvo', text:p => fmt(p.shots_on_target)},
+  shot_accuracy_pct:{label:'Prec. chute', name:'precisão de chute', text:p => p.shots_total ? `${fmt(p.shot_accuracy_pct, 1)}%` : '—', order:p => p.shots_total ? p.shot_accuracy_pct : null},
+  passes_total:{label:'Passes', name:'passes totais', text:p => fmt(p.passes_total)},
+  passes_completed:{label:'Passes certos', name:'passes certos', text:p => fmt(p.passes_completed)},
+  pass_accuracy_pct:{label:'Prec. passe', name:'precisão de passe', text:p => p.passes_total ? `${fmt(p.pass_accuracy_pct, 1)}%` : '—', order:p => p.passes_total ? p.pass_accuracy_pct : null},
+};
+
+/* Bandeiras da carta, em 21 x 14 */
+const FLAGS = {
+  'Brasil':'<path fill="#009739" d="M0 0h21v14H0z"/><path fill="#FEDD00" d="M10.500 1.500L19 7l-8.500 5.500L2 7z"/><circle fill="#012169" cx="10.500" cy="7" r="2.900"/>',
+  'Colômbia':'<path fill="#FFCD00" d="M0 0h21v7H0z"/><path fill="#003087" d="M0 7h21v3.500H0z"/><path fill="#C8102E" d="M0 10.500h21V14H0z"/>',
+  'Equador':'<path fill="#FFD100" d="M0 0h21v7H0z"/><path fill="#0072CE" d="M0 7h21v3.500H0z"/><path fill="#EF3340" d="M0 10.500h21V14H0z"/><ellipse fill="#6B4A1F" cx="10.500" cy="7" rx="1.600" ry="2.300"/>',
+  'Espanha':'<path fill="#AA151B" d="M0 0h21v14H0z"/><path fill="#F1BF00" d="M0 3.500h21v7H0z"/>',
+  'Uruguai':'<path fill="#fff" d="M0 0h21v14H0z"/><path fill="#0038A8" d="M8 1.500h13V3H8zM8 4.600h13v1.500H8zM0 7.700h21v1.500H0zM0 10.800h21v1.500H0z"/><circle fill="#FCD116" cx="3.800" cy="3.700" r="2"/>',
+  'Venezuela':'<path fill="#FFCC00" d="M0 0h21v4.700H0z"/><path fill="#00247D" d="M0 4.700h21v4.600H0z"/><path fill="#CF142B" d="M0 9.300h21V14H0z"/><path fill="none" stroke="#fff" stroke-width="1" stroke-dasharray="1 1" d="M7 8.300a3.700 3.700 0 0 1 7 0"/>',
+};
+
+/* Dois tons por clube, escuros o bastante para as iniciais brancas ficarem legíveis */
+const CLUB_COLORS = {
+  'Al-Hilal':['#0B3FA8','#4570C4'],
+  'Atlético Mineiro':['#0A0A0A','#666666'],
+  'Atlético Paranaense':['#151515','#C8102E'],
+  'Bahia':['#0A4DA0','#C8202F'],
+  'Botafogo':['#0B0B0B','#4D4D4D'],
+  'Corinthians':['#101010','#757575'],
+  'Cruzeiro':['#0A3A8C','#2A6BD0'],
+  'Flamengo':['#C4161C','#1A1A1A'],
+  'Fluminense':['#7A1532','#00613C'],
+  'Grêmio':['#0B72AD','#101820'],
+  'Lazio':['#12456B','#2874A3'],
+  'Liverpool':['#8E0E1E','#C8102E'],
+  'Manchester Utd':['#C2121C','#7A5A00'],
+  'Newcastle':['#161616','#2B7483'],
+  'Nottm Forest':['#B80A14','#6E0810'],
+  'PSV':['#D11A22','#5A5A5A'],
+  'Palmeiras':['#00543A','#17804A'],
+  'Paris SG':['#0A2A5E','#C41230'],
+  'Real Madrid':['#1B2F6B','#8A6D24'],
+  'Real Valladolid':['#5B2A86','#7F52A8'],
+  'Santos':['#3A3A3A','#737373'],
+  'São Paulo':['#B0101C','#6E6E6E'],
+  'Tottenham':['#101F45','#566686'],
+  'Vasco':['#121212','#A6192E'],
+  'West Ham':['#6B1F33','#1A719E'],
+  'Zenit':['#00457C','#0075B3'],
+};
+
+/* ESTIMATIVA: os CSVs não trazem localização. Cada posição é uma soma de manchas
+   [x, y, raio x, raio y, peso], em fração do campo: ataque para a direita, lado esquerdo no alto. */
+const PRESENCE_SPOTS = {
+  GK:[[.05,.5,.05,.12,1]],
+  CB:[[.2,.5,.1,.19,1],[.9,.5,.05,.12,.12]],
+  RB:[[.3,.86,.15,.09,1],[.62,.88,.16,.08,.6]],
+  LB:[[.3,.14,.15,.09,1],[.62,.12,.16,.08,.6]],
+  CM:[[.48,.5,.16,.2,1]],
+  RW:[[.72,.84,.13,.1,1],[.86,.66,.07,.12,.5]],
+  LW:[[.72,.16,.13,.1,1],[.86,.34,.07,.12,.5]],
+  FW:[[.86,.5,.08,.16,1],[.66,.5,.13,.2,.4]],
+};
+const THIRDS = ['Defesa','Meio-campo','Ataque'];
+const LANES = ['esquerda','centro','direita'];
+
+const KICKS = {
+  gol:{label:'Gol'},
+  defendido:{label:'Defendido'},
+  fora:{label:'Para fora'},
+};
+
+const MONTHS = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+
+const ICONS = {
+  up:'<path d="M7 17L17 7M9 7h8v8"/>',
+  down:'<path d="M7 7l10 10M17 9v8H9"/>',
+  same:'<path d="M5 12h14"/>',
+  higher:'<path d="M12 20V5M5 12l7-7 7 7"/>',
+};
+
+/* Eixos do radar, a partir do alto e no sentido horário */
+const RADAR_AXES = [
+  {key:'goals',label:'Gols'},
+  {key:'shots_on_target',label:'Finalizações'},
+  {key:'tackles',label:'Desarmes'},
+  {key:'clearances',label:'Cortes'},
+  {key:'passes_completed',label:'Passe'},
+  {key:'assists',label:'Assistências'},
+];
+
+/* Onde começam as faixas média e alta (%). São próprias de cada métrica: acertar 50% dos chutes
+   é ótimo, acertar 50% dos passes é péssimo */
+const PRECISION_LIMITS = {shot:[25,40], pass:[75,85]};
+
+/* ========== UTILITÁRIOS ========== */
+const $ = id => document.getElementById(id);
+const fmt = (n, digits = 0) => n.toLocaleString('pt-BR', {minimumFractionDigits:digits, maximumFractionDigits:digits});
+const normalize = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/-/g, ' ');
+const clubClass = club => 'club-' + normalize(club).replace(/\s+/g, '-');
+const icon = (name, extra = '') => `<svg class="icon ${extra}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+
+function parsePeriod(period){
+  const [year, month] = period.split('-').map(Number);
+  return {year, month:MONTHS[month - 1], index:year * 12 + month, text:`${MONTHS[month - 1]}/${year}`};
+}
+
+function initials(name){
+  const words = name.split(' ');
+  return (words.length > 1 ? words[0][0] + words[words.length - 1][0] : name.slice(0, 2)).toUpperCase();
+}
+
+/* Rosto do jogador ou, sem foto, as iniciais sobre as cores do clube */
+const avatar = (player, extra = '') => {
+  const photo = MEDIA['face/' + player.player_id];
+  return `<span class="avatar ${extra} ${clubClass(player.club_name)}" aria-hidden="true">${photo
+    ? `<img src="${photo}" alt="">`
+    : initials(player.player_name)}</span>`;
+};
+
+/* Brasão do clube ou, sem arquivo, as iniciais */
+const crest = (club, extra = '') => MEDIA['crest/' + club]
+  ? `<img class="crest ${extra}" src="${MEDIA['crest/' + club]}" alt="">`
+  : `<span class="avatar crest ${extra} ${clubClass(club)}" aria-hidden="true">${initials(club)}</span>`;
+
+
+const stat = (label, value, valueClass = '') =>
+  `<div class="stat"><dt class="label">${label}</dt><dd class="stat-value ${valueClass}">${value}</dd></div>`;
+
+/* Botão que ordena o ranking pela métrica; o realce cobre o elemento .metric em volta */
+const metricHit = (key, content = '') =>
+  `<button class="metric-hit" type="button" data-metric="${key}" title="Ordenar ranking por ${METRICS[key].name}" aria-label="${content ? `${content.replace(/<[^>]+>/g, '').replace('&nbsp;', ' ')}. ` : ''}Ordenar ranking por ${METRICS[key].name}">${content}</button>`;
+const metricStat = (key, label, value, valueClass = '') =>
+  `<div class="stat metric"><dt class="label">${label}</dt><dd class="stat-value ${valueClass}">${metricHit(key, value)}</dd></div>`;
+
+const cardHead = (title, tag) =>
+  `<div class="card-head"><h2 class="label">${title}</h2><span class="tag label">${tag}</span></div>`;
+
+/* Dica para desenhos SVG, por mouse ou setas do teclado.
+   items: [{x, y, title, value}] · pick(x, y): índice sob o ponteiro ou -1 · marker(item): realce do item */
+function addTooltip(svg, items, {pick, marker, start = 0, columns = 0}){
+  const layer = svg.querySelector('.plot-hover');
+  const {width:W, height:H} = svg.viewBox.baseVal;
+  let active = start;
+  const hide = () => { layer.innerHTML = ''; };
+  const show = i => {
+    active = i;
+    const item = items[i];
+    layer.innerHTML = `${marker(item)}
+      <g class="plot-tip"><rect height="40" rx="9"/>
+        <text class="plot-text" x="10" y="15">${item.title}</text>
+        <text class="plot-tip-value" x="10" y="31">${item.value}</text>
+      </g>`;
+    const tip = layer.lastElementChild;
+    const width = 20 + Math.max(...[...tip.querySelectorAll('text')].map(t => t.getComputedTextLength()));
+    const x = item.x + 14 + width > W ? item.x - 14 - width : item.x + 14;
+    const y = item.y - 20;
+    tip.firstElementChild.setAttribute('width', width);
+    tip.setAttribute('transform', `translate(${Math.min(Math.max(x, 1), W - width - 1)} ${Math.min(Math.max(y, 1), H - 41)})`);
+  };
+  svg.addEventListener('pointermove', e => {
+    const box = svg.getBoundingClientRect();
+    const i = pick(e.clientX - box.left, e.clientY - box.top);
+    if (i < 0) hide(); else show(i);
+  });
+  svg.addEventListener('pointerleave', hide);
+  svg.addEventListener('focus', () => { if (svg.matches(':focus-visible')) show(active); });
+  svg.addEventListener('blur', hide);
+  svg.addEventListener('keydown', e => {
+    const move = {ArrowLeft:-1, ArrowRight:1, ArrowUp:-columns, ArrowDown:columns}[e.key];
+    if (!move) return;
+    e.preventDefault();
+    if (items[active + move]) show(active + move);
+  });
+}
+
+const nearest = (items, distance) =>
+  items.reduce((best, item, i) => distance(item) < distance(items[best]) ? i : best, 0);
+
+/* Leva os pontos de um gráfico (linha ou radar) da posição do jogador anterior até a do novo. O desenho já
+   está pronto na posição final; aqui só se anima o trajeto. Se outra troca chega no meio, parte de onde está */
+const chartState = {};
+function glidePoints(host, points){
+  const svg = host.firstElementChild, W = host.clientWidth;
+  const shape = svg.querySelector('.chart-line,.radar-area');
+  const dots = svg.querySelectorAll(':scope > .chart-dot'), values = svg.querySelectorAll('.chart-value');
+  const before = chartState[host.id], target = points.map(p => [p.x, p.y]);
+  cancelAnimationFrame(before?.raf);
+  const state = chartState[host.id] = {W, now:target, raf:0};
+  const same = before?.W === W && before.now.length === target.length;
+  if (!same || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  const from = before.now;
+  if (from.join() === target.join()) return;
+  /* Avança no máximo 34 ms por quadro: se a página engasgar ao montar o novo jogador, o ponto não dá salto */
+  let elapsed = 0, last = null;
+  const draw = time => {
+    elapsed += last === null ? 0 : Math.min(time - last, 34);
+    last = time;
+    const t = Math.min(elapsed / 700, 1), eased = 1 - (1 - t) ** 3;
+    state.now = target.map(([x, y], i) => [from[i][0] + (x - from[i][0]) * eased, from[i][1] + (y - from[i][1]) * eased]);
+    shape.setAttribute('points', state.now.join(' '));
+    state.now.forEach(([x, y], i) => {
+      const offset = `translate(${x - target[i][0]} ${y - target[i][1]})`;
+      dots[i].setAttribute('transform', offset);
+      values[i]?.setAttribute('transform', offset); /* no gráfico de mercado, o número acompanha o ponto */
+    });
+    if (t < 1) state.raf = requestAnimationFrame(draw);
+  };
+  draw(performance.now()); /* já nasce na posição antiga, sem piscar na final */
+}
+
+/* ========== DADOS DERIVADOS (dependem dos blocos acima) ========== */
+const HISTORY_BY_ID = new Map(MARKET_HISTORY.map(h => [h.player_id, h.history]));
+const LAST_PERIOD = MARKET_HISTORY[0].history.at(-1)[0];
+const KICKS_BY_ID = new Map(PENALTIES.map(p => [p.player_id, p.kicks.map(([type, x, y]) => ({type, x, y}))]));
+
+/* Peso das ações ofensivas no total de ações: adianta ou recua a mancha em relação à média da posição */
+const offenseShare = p => {
+  const offense = p.shots_total + p.goals + p.assists;
+  return offense / (offense + p.tackles + p.interceptions + p.clearances || 1);
+};
+const OFFENSE_AVG = Object.fromEntries(Object.keys(POSITIONS).map(code => {
+  const group = PLAYERS.filter(p => p.position === code);
+  return [code, group.reduce((sum, p) => sum + offenseShare(p), 0) / (group.length || 1)];
+}));
+
+/* Ordem: rating geral; empates por forma recente, participações em gol e nome */
+const RANKING = [...PLAYERS]
+  .sort((a, b) =>
+    b.rating - a.rating ||
+    b.form_rating - a.form_rating ||
+    (b.goals + b.assists) - (a.goals + a.assists) ||
+    a.player_name.localeCompare(b.player_name, 'pt-BR'))
+  .map((player, i) => {
+    const pos = POSITIONS[player.position];
+    return {...player, rank:i + 1, searchText:normalize([player.player_name, player.club_name, pos.label, pos.alias].join(' '))};
+  });
+
+const clubStyles = document.createElement('style');
+clubStyles.textContent = Object.entries(CLUB_COLORS)
+  .map(([club, [c1, c2]]) => `.${clubClass(club)}{--c1:${c1};--c2:${c2}}`)
+  .join('\n');
+document.head.append(clubStyles);
+
+let selected = RANKING[0];
+
+/* Referência do radar: o maior valor de cada estatística entre todos os jogadores */
+const RADAR_MAX = Object.fromEntries(RADAR_AXES.map(({key}) => [key, Math.max(...PLAYERS.map(p => p[key]))]));
+
+/* Cor própria de cada carta: matizes espaçados pelo ângulo áureo, sem repetição. A contagem segue a
+   ordem dos clubes, para que colegas de time (que já dividem os dois tons do clube) fiquem bem distantes. */
+const holoStyles = document.createElement('style');
+holoStyles.textContent = [...RANKING].sort((a, b) => a.club_name.localeCompare(b.club_name) || a.rank - b.rank)
+  .map((p, i) => `.holo-${p.player_id}{--h:${(45 + i * 137.508) % 360}}`).join('\n');
+document.head.append(holoStyles);
+
+/* ========== RENDER: RANKING ========== */
+/* O que define o ranking na tela: métrica, sentido e filtros (posições e clubes somam entre si) */
+const view = {metric:'rating', ascending:false, groups:new Set(), clubs:new Set()};
+
+const inGroups = p => !view.groups.size || [...view.groups].some(group => POSITION_GROUPS[group].includes(p.position));
+const inClubs = p => !view.clubs.size || view.clubs.has(p.club_name);
+
+/* Empates mantêm a ordem do rating geral (RANKING já vem ordenado e o sort é estável) */
+function currentRanking(){
+  const direction = view.ascending ? 1 : -1;
+  return RANKING.filter(p => inGroups(p) && inClubs(p))
+    .map(player => ({player, value:metricValue(view.metric, player)}))
+    .sort((a, b) => (a.value === null) - (b.value === null) || (a.value - b.value) * direction)
+    .map(({player}, i) => ({player, place:i + 1}));
+}
+
+function renderRanking(){
+  const {label, name, text} = METRICS[view.metric];
+  const query = $('search').value.trim();
+  const terms = normalize(query).split(/\s+/).filter(Boolean);
+  const filtered = view.groups.size + view.clubs.size > 0;
+  const ranking = currentRanking();
+  /* Sem busca, a lista continua o pódio; com busca, traz todos os resultados, na colocação que ocupam */
+  const found = ranking.filter(({player}) => terms.every(term => player.searchText.includes(term)));
+  const rows = terms.length ? found : ranking.slice(3);
+  const total = `${found.length} ${found.length === 1 ? 'jogador' : 'jogadores'}`;
+
+  $('podium').innerHTML = ranking.slice(0, 3).map(({player:p, place}) => {
+    const value = text(p);
+    return `
+    <li class="podium-place podium-${place}">
+      <button class="podium-card" type="button" data-id="${p.player_id}">
+        <span class="sr-only">${place}º lugar</span>
+        ${avatar(p)}
+        <span class="podium-name">${p.player_name}</span>
+        <span class="podium-club label">${p.club_name}</span>
+        <span class="podium-value">
+          <span class="stat-value-lg num ${value.length > 6 ? 'value-long' : value.length > 3 ? 'value-mid' : ''}">${value}</span>
+          <span class="label">${label}${view.ascending ? ' ↑' : ''}</span>
+        </span>
+      </button>
+    </li>`;
+  }).join('');
+  $('ranking-list').innerHTML = rows.map(({player:p, place}) => `
+    <li><button class="row" type="button" data-id="${p.player_id}">
+      <span class="row-pos num">${place}</span>
+      ${avatar(p)}
+      <span class="row-name">${p.player_name}</span>
+      <span class="row-value num">${text(p)}</span>
+    </button></li>`).join('');
+  $('ranking-list').scrollTop = 0;
+
+  $('podium').hidden = terms.length > 0 || !ranking.length;
+  $('ranking-list').hidden = !rows.length;
+  $('empty').hidden = found.length > 0;
+  $('empty-text').textContent = terms.length
+    ? `Nenhum jogador, clube ou posição corresponde a “${query}”${filtered ? ' com os filtros ativos' : ''}.`
+    : 'Nenhum jogador nesta combinação de posição e clube.';
+  $('clear-all').textContent = !terms.length ? 'Limpar filtros' : filtered ? 'Limpar busca e filtros' : 'Limpar busca';
+
+  $('ranking-status').textContent = `${total}, por ${name}, do ${view.ascending ? 'menor para o maior' : 'maior para o menor'}`;
+  markSelected();
+}
+
+function markSelected(){
+  document.querySelectorAll('.field [data-id]').forEach(el => {
+    const current = Number(el.dataset.id) === selected.player_id;
+    el.setAttribute('aria-pressed', current);
+    el.disabled = picking && current;
+  });
+}
+function markMetric(){
+  document.querySelectorAll('[data-metric]').forEach(el =>
+    el.setAttribute('aria-pressed', el.dataset.metric === view.metric));
+}
+
+/* Primeiro clique: do maior para o menor. Clicar de novo na mesma métrica inverte.
+   A carta e as fichas passam a mostrar o primeiro da nova ordem (com filtro, o primeiro entre os filtrados) */
+function sortBy(metric){
+  view.ascending = metric === view.metric && !view.ascending;
+  view.metric = metric;
+  renderRanking();
+  const leader = currentRanking()[0]?.player;
+  if (leader && leader.player_id !== selected.player_id && !picking) selectPlayer(leader.player_id);
+  else markMetric();
+  if (!matchMedia('(prefers-reduced-motion:reduce)').matches)
+    document.querySelector('.ranking').animate({opacity:[.3, 1]}, {duration:250, easing:'ease-out'});
+}
+
+/* ---------- Filtros ---------- */
+function renderFilters(){
+  document.querySelectorAll('[data-group]').forEach(el => el.setAttribute('aria-pressed', view.groups.has(el.dataset.group)));
+  $('club-label').textContent = view.clubs.size ? `Clubes (${view.clubs.size})` : 'Clubes';
+  $('club-button').classList.toggle('active', view.clubs.size > 0);
+  $('clear-filters').disabled = !(view.groups.size + view.clubs.size);
+  /* Quantos jogadores cada clube tem nas posições escolhidas */
+  $('club-options').querySelectorAll('input').forEach(input => {
+    const count = RANKING.filter(p => p.club_name === input.value && inGroups(p)).length;
+    const option = input.closest('.club-option');
+    input.checked = view.clubs.has(input.value);
+    option.classList.toggle('none', !count);
+    option.querySelector('.club-count').textContent = count;
+  });
+}
+function applyFilters(){
+  renderFilters();
+  renderRanking();
+}
+function clearFilters(){
+  view.groups.clear();
+  view.clubs.clear();
+  applyFilters();
+}
+function fitClubMenu(){
+  const top = $('club-menu').getBoundingClientRect().top;
+  $('club-menu').style.setProperty('--menu-room', `${Math.max(160, Math.min(420, innerHeight - top - 15))}px`);
+}
+function toggleClubMenu(open){
+  $('club-menu').hidden = !open;
+  if (open) fitClubMenu();
+  $('club-button').setAttribute('aria-expanded', open);
+}
+$('club-options').innerHTML = [...new Set(PLAYERS.map(p => p.club_name))]
+  .sort((a, b) => a.localeCompare(b, 'pt-BR'))
+  .map(club => `
+    <label class="club-option">
+      <input type="checkbox" value="${club}">
+      ${crest(club, 'crest-sm')}
+      <span>${club}</span>
+      <span class="club-count num"></span>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg>
+    </label>`).join('');
+
+/* ========== CARTA HOLOGRÁFICA ========== */
+/* Raridade pelo rating em escala de carta (8,5 → 85): dourada 85+, verde 75–84, prata abaixo */
+const cardTier = overall => overall >= 85 ? 'gold' : overall >= 75 ? 'green' : 'silver';
+
+/* Espera a foto carregar para a carta não subir vazia; no máximo 0,4 s */
+function photoReady(p){
+  const url = MEDIA['card/' + p.player_id];
+  if (!url) return;
+  const img = new Image();
+  img.src = url;
+  return Promise.race([img.decode().catch(() => {}), new Promise(done => setTimeout(done, 400))]);
+}
+
+function renderHolo(p, card = $('holo')){
+  const overall = Math.round(p.rating * 10);
+  const club = initials(p.club_name);
+  const photo = MEDIA['card/' + p.player_id], emblem = MEDIA['crest/' + p.club_name];
+  const cells = [
+    ['Gol', 'Gols', fmt(p.goals)],
+    ['Chu', 'Precisão de chute', p.shots_total ? `${fmt(p.shot_accuracy_pct)}%` : '—'],
+    ['Des', 'Desarmes', fmt(p.tackles)],
+    ['Cor', 'Cortes', fmt(p.clearances)],
+    ['Pas', 'Precisão de passe', `${fmt(p.pass_accuracy_pct)}%`],
+    ['Ass', 'Assistências', fmt(p.assists)],
+  ];
+  card.className = `holo tier-${cardTier(overall)} ${clubClass(p.club_name)} holo-${p.player_id}`;
+  card.querySelector('.holo-inner').innerHTML = `
+    <div class="holo-top">
+      <div class="holo-ovr">
+        <span class="holo-ovr-value">${overall}</span>
+        <span class="holo-pos">${POSITIONS[p.position].abbr}</span>
+        <svg class="holo-flag" viewBox="0 0 21 14" role="img" aria-label="${p.nationality}">${FLAGS[p.nationality]}</svg>
+      </div>
+      ${crest(p.club_name)}
+    </div>
+    ${emblem ? `<img class="holo-watermark" src="${emblem}" alt="">` : ""}
+    ${photo ? `<img class="holo-photo" src="${photo}" alt="">` : ""}
+    <svg class="holo-portrait" viewBox="0 0 300 170" aria-hidden="true">
+      ${emblem ? "" : `<text class="holo-mark" x="150" y="152" text-anchor="middle">${club}</text>`}
+      ${photo ? "" : `<text class="holo-initials" x="150" y="125" text-anchor="middle">${initials(p.player_name)}</text>`}
+    </svg>
+    <p class="holo-name">${p.player_name}</p>
+    <p class="holo-club label">${p.club_name}</p>
+    <dl class="holo-stats">
+      ${cells.map(([short, name, value]) => `<div><dt class="label"><abbr title="${name}">${short}</abbr></dt><dd class="num">${value}</dd></div>`).join('')}
+    </dl>`;
+}
+
+/* Troca vertical, estritamente em sequência: a carta atual desce até sair da tela; só então o
+   conteúdo muda e a próxima sobe de baixo. Existe uma única carta, então não há sobreposição.
+   Cliques durante a troca não se acumulam: ao terminar, vale o último jogador escolhido. */
+let shownId = null, swapping = false;
+async function swapHolo(){
+  if (swapping || shownId === selected.player_id) return;
+  if (shownId === null || matchMedia('(prefers-reduced-motion:reduce)').matches){
+    renderHolo(selected);
+    shownId = selected.player_id;
+    return;
+  }
+  swapping = true;
+  const slot = $('holo-slot');
+  const rest = 'translateY(0)', offscreen = 'translateY(100dvh)';
+  while (shownId !== selected.player_id){
+    const leave = slot.animate({transform:[rest, offscreen]}, {duration:450, easing:'cubic-bezier(.5,0,.9,.5)', fill:'forwards'});
+    await leave.finished;
+    renderHolo(selected);
+    shownId = selected.player_id;
+    await photoReady(selected);
+    const enter = slot.animate({transform:[offscreen, rest]}, {duration:650, easing:'cubic-bezier(.16,.9,.3,1)'});
+    leave.cancel();
+    await enter.finished;
+  }
+  swapping = false;
+}
+
+/* Inclinação e luz que seguem o ponteiro, com física de mola: o ponteiro define um alvo e a carta
+   o persegue quadro a quadro. Só escreve variáveis CSS no elemento. */
+const round = (v, p = 3) => parseFloat(v.toFixed(p));
+const clamp = (v, min = 0, max = 100) => Math.min(Math.max(v, min), max);
+/* remapeia um valor de uma faixa para outra: adjust(10, 0,100, 100,0) === 90 */
+const adjust = (v, fromMin, fromMax, toMin, toMax) =>
+  round(toMin + (toMax - toMin) * (v - fromMin) / (fromMax - fromMin));
+
+function makeSpring(initial, settings, onFrame){
+  const keys = Object.keys(initial);
+  const value = { ...initial };
+  const target = { ...initial };
+  const vel = {};
+  keys.forEach(k => vel[k] = 0);
+  let cfg = { ...settings };
+  let raf = null;
+
+  function frame(){
+    let moving = false;
+    for (const k of keys){
+      const delta = target[k] - value[k];
+      vel[k] += cfg.stiffness * delta - cfg.damping * vel[k];
+      value[k] += vel[k];
+      if (Math.abs(delta) > 0.01 || Math.abs(vel[k]) > 0.01) moving = true;
+    }
+    onFrame(value);
+    raf = moving ? requestAnimationFrame(frame) : null;
+  }
+
+  return {
+    set(next, nextCfg){
+      if (nextCfg) cfg = { ...nextCfg };
+      Object.assign(target, next);
+      if (raf === null) raf = requestAnimationFrame(frame);
+    }
+  };
+}
+
+/* durante a interação: mola firme, acompanha o cursor de perto */
+const SPRING_INTERACT = { stiffness: 0.066, damping: 0.25 };
+/* ao sair: mola frouxa, a carta "relaxa" devagar de volta ao centro */
+const SPRING_SNAP     = { stiffness: 0.01,  damping: 0.06 };
+/* quanto o cursor espera antes de a carta começar a voltar (ms) */
+const SNAP_DELAY = 500;
+
+function holoCard(card){
+  if (!card) return;
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduceMotion) return;                     // sem movimento: a carta fica estática
+
+  const float = card.closest('.holo-float');    // opcional (só a carta grande tem)
+  let snapTimer = null;
+
+  /* Uma mola só, com todos os canais juntos, para que rotação, brilho e paralaxe
+     cheguem sempre no mesmo quadro — se fossem molas separadas, o brilho poderia
+     "descolar" da inclinação em quadros perdidos. */
+  const spring = makeSpring(
+    { rx: 0, ry: 0, gx: 50, gy: 50, o: 0, bx: 50, by: 50 },
+    SPRING_INTERACT,
+    (v) => {
+      /* distância do ponteiro até o centro, normalizada 0..1 — usada para
+         intensificar o foil conforme o cursor se afasta do meio da carta */
+      const fromCenter = clamp(
+        Math.sqrt((v.gy - 50) * (v.gy - 50) + (v.gx - 50) * (v.gx - 50)) / 50, 0, 1);
+
+      card.style.setProperty('--pointer-x', `${round(v.gx)}%`);
+      card.style.setProperty('--pointer-y', `${round(v.gy)}%`);
+      card.style.setProperty('--pointer-from-center', round(fromCenter));
+      card.style.setProperty('--pointer-from-top', round(v.gy / 100));
+      card.style.setProperty('--pointer-from-left', round(v.gx / 100));
+      /* a mola frouxa do retorno passa do ponto e faria `o` ficar negativo por alguns
+         quadros; `opacity` sozinha toleraria (o navegador limita a 0), mas esta variável
+         também é lida por quem integra a carta noutro lugar — limitar aqui evita surpresa */
+      card.style.setProperty('--card-opacity', clamp(round(v.o), 0, 1));
+      /* nomes herdados da referência: --rotate-x alimenta rotateY e vice-versa */
+      card.style.setProperty('--rotate-x', `${round(v.rx)}deg`);
+      card.style.setProperty('--rotate-y', `${round(v.ry)}deg`);
+      card.style.setProperty('--background-x', `${round(v.bx)}%`);
+      card.style.setProperty('--background-y', `${round(v.by)}%`);
+    }
+  );
+
+  function interact(e){
+    clearTimeout(snapTimer);
+    float?.classList.add('interacting');
+
+    const point = e.touches ? e.touches[0] : e;
+    const rect = card.getBoundingClientRect();
+    /* posição do cursor dentro da carta, em % (0..100) */
+    const percent = {
+      x: clamp(round((100 / rect.width)  * (point.clientX - rect.left))),
+      y: clamp(round((100 / rect.height) * (point.clientY - rect.top)))
+    };
+    /* mesma posição medida a partir do centro (−50..+50) */
+    const center = { x: percent.x - 50, y: percent.y - 50 };
+
+    spring.set({
+      /* dividir por 3.5 limita a inclinação a ~±14°: o suficiente para dar volume
+         sem que o texto da carta fique ilegível na borda */
+      rx: round(-(center.x / 3.5)),
+      ry: round(center.y / 3.5),
+      gx: percent.x,          // glare acompanha o cursor exatamente
+      gy: percent.y,
+      o: 1,                   // acende as camadas de luz
+      /* o foil percorre uma faixa estreita (37–63%) enquanto o cursor varre 0–100%:
+         é o que faz a textura parecer distante, atrás do "vidro" da carta */
+      bx: adjust(percent.x, 0, 100, 37, 63),
+      by: adjust(percent.y, 0, 100, 33, 67)
+    }, SPRING_INTERACT);
+  }
+
+  function interactEnd(){
+    clearTimeout(snapTimer);
+    snapTimer = setTimeout(() => {
+      float?.classList.remove('interacting');
+      /* volta ao repouso com a mola frouxa: o retorno é lento e com um leve
+         balanço, em vez de "cair" de uma vez no lugar */
+      spring.set({ rx: 0, ry: 0, gx: 50, gy: 50, o: 0, bx: 50, by: 50 }, SPRING_SNAP);
+    }, SNAP_DELAY);
+  }
+
+  card.addEventListener('pointermove', interact);
+  card.addEventListener('pointerleave', interactEnd);
+  card.addEventListener('touchmove', interact, { passive: true });
+  card.addEventListener('touchend', interactEnd);
+  card.addEventListener('touchcancel', interactEnd);
+}
+
+/* ========== CAMPO 3D (componente) ==========
+   Monta o esqueleto e pinta a grade de intensidades
+   (0 a 1, linha a linha, com o ataque no alto). A escala usa as cores da paleta: azul, verde, dourado, vermelho. */
+const C3_STOPS = [[79,163,255],[56,217,138],[245,206,59],[255,107,107]];
+function c3Cor(w){                          /* frio (pouca presença) -> quente (muita) */
+  const t=Math.max(0,Math.min(1,w))*(C3_STOPS.length-1);
+  const i=Math.min(C3_STOPS.length-2,Math.floor(t)), f=t-i;
+  const a=C3_STOPS[i], b=C3_STOPS[i+1];
+  return `rgb(${Math.round(a[0]+(b[0]-a[0])*f)},${Math.round(a[1]+(b[1]-a[1])*f)},${Math.round(a[2]+(b[2]-a[2])*f)})`;
+}
+function c3Op(w){                           /* smoothstep: 0 abaixo do piso, 1 acima do teto */
+  const lo=0.10, hi=0.55;
+  const t=Math.max(0,Math.min(1,(w-lo)/(hi-lo)));
+  return t*t*(3-2*t)*0.94;
+}
+
+const C3_HTML=`
+<div class="c3-sombra"></div>
+<div class="c3-flutua"><div class="c3-cena">
+  <div class="c3-topo">
+    <div class="c3-pista">
+      <svg class="c3-calor" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+      <div class="c3-brilho"></div>
+    </div>
+    <div class="c3-linhas">
+      <i class="borda"></i><i class="meio"></i><i class="circulo"></i>
+      <i class="area n"></i><i class="area s"></i>
+      <i class="pequena n"></i><i class="pequena s"></i>
+      <i class="ponto centro"></i><i class="ponto pn"></i><i class="ponto ps"></i>
+      <i class="canto no"></i><i class="canto ne"></i><i class="canto so"></i><i class="canto se"></i>
+    </div>
+    <div class="c3-sombra-gol n"></div>
+    <div class="c3-sombra-gol s"></div>
+    <div class="c3-zonas"></div>
+  </div>
+  <div class="c3-lado s"></div>
+  <div class="c3-lado o"></div>
+  <div class="c3-gol n"></div>
+  <div class="c3-gol s"></div>
+</div></div>
+<div class="c3-poeira"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>`;
+
+function campo3D(el, {cols, rows}){
+  el.innerHTML = C3_HTML;
+  const topo = el.querySelector('.c3-topo'), calor = el.querySelector('.c3-calor'), brilho = el.querySelector('.c3-brilho');
+  const cw = 100 / cols, ch = 100 / rows;
+  return {
+    pintar(grade){
+      const pico = Math.max(...grade), i = grade.indexOf(pico);
+      /* +0.9 no tamanho: as células se sobrepõem de leve e o blur não deixa aparecer a malha */
+      calor.innerHTML = grade.map((w, i) => c3Op(w) <= .01 ? '' :
+        `<rect x="${(i % cols * cw).toFixed(2)}" y="${(Math.floor(i / cols) * ch).toFixed(2)}" width="${(cw + .9).toFixed(2)}" height="${(ch + .9).toFixed(2)}" fill="${c3Cor(w)}" fill-opacity="${c3Op(w).toFixed(2)}"/>`).join('');
+      brilho.style.setProperty('--pico-x', `${((i % cols + .5) * cw).toFixed(1)}%`);
+      brilho.style.setProperty('--pico-y', `${((Math.floor(i / cols) + .5) * ch).toFixed(1)}%`);
+      brilho.style.setProperty('--pico-cor', c3Cor(pico));
+      brilho.style.setProperty('--pico-op', (.2 + .32 * pico).toFixed(2));
+      topo.classList.remove('trocando'); void topo.offsetWidth; topo.classList.add('trocando');
+    },
+  };
+}
+
+/* ========== GOLEIRA 3D (componente) ==========
+   Canvas 2D com vento na rede e na grama; pausa fora da tela.
+   Acrescentado aqui: topo e altura (fração do canvas), para sobrar espaço às bolas por cima do gol. */
+function goleiraCard(canvas, opts){
+  const o   = Object.assign({ vento:0.6, grama:1, topo:0.08, altura:0.60 }, opts||{});
+  const ctx = canvas.getContext('2d');
+
+  /* --- medidas oficiais da baliza (m) + profundidade da rede ------------- */
+  const GW=7.32, GH=2.44, HW=GW/2, DEEP=1.95;
+  const EYE=o.olho||[-3.05,1.70,7.55], TGT=o.alvo||[0.05,1.00,-0.55];
+  const WDX=0.93, WDZ=0.37;                       // direção do vento no plano do chão
+
+  /* --- câmera fixa: base ortonormal + projeção pinhole ------------------- */
+  const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+  const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const norm=a=>{ const l=Math.hypot(a[0],a[1],a[2])||1; return [a[0]/l,a[1]/l,a[2]/l]; };
+  const FWD=norm(sub(TGT,EYE)), RGT=norm(cross(FWD,[0,1,0])), UPV=cross(RGT,FWD);
+  let F=1, CX=0, CY=0, W=0, H=0, DPR=1;
+
+  function proj(x,y,z){
+    const dx=x-EYE[0], dy=y-EYE[1], dz=z-EYE[2];
+    const d = dx*FWD[0]+dy*FWD[1]+dz*FWD[2];      // profundidade
+    const s = F/(d>0.15?d:0.15);
+    return [ CX + (dx*RGT[0]+dy*RGT[1]+dz*RGT[2])*s,
+             CY - (dx*UPV[0]+dy*UPV[1]+dz*UPV[2])*s, d ];
+  }
+
+  /* --- vento: soma de senos + rajada lenta ------------------------------- */
+  function vento(x,z,t){
+    const s = 0.55*Math.sin(0.55*x + 0.30*z - 1.45*t)
+            + 0.30*Math.sin(0.90*x - 0.42*z - 2.30*t + 1.7)
+            + 0.15*Math.sin(1.70*x + 0.60*z - 3.40*t + 4.1);
+    const rajada = 0.58 + 0.42*Math.sin(t*0.41)*Math.sin(t*0.26+1.1);
+    return s*rajada;
+  }
+
+  /* --- perfil da rede: [z/DEEP, y/GH] do travessão até a barra do chão --- */
+  const PROF=[[0,1],[0.30,0.982],[0.52,0.885],[0.70,0.700],[0.85,0.440],[0.95,0.200],[1,0]];
+  function perfil(v){
+    const f=Math.min(Math.max(v,0),1)*(PROF.length-1), i=Math.min(Math.floor(f),PROF.length-2), k=f-i;
+    return [ -DEEP*(PROF[i][0]+(PROF[i+1][0]-PROF[i][0])*k),
+              GH  *(PROF[i][1]+(PROF[i+1][1]-PROF[i][1])*k) ];
+  }
+
+  /* --- grama: sorteada em espaço de TELA e projetada de volta no chão ---
+     As lâminas são agrupadas por cor+espessura: o desenho vira ~20 stroke()
+     por quadro em vez de um por lâmina.                                    */
+  const TONS=['#16351d','#1c4023','#234c29','#2a5931','#33693a'], LARG=[0.8,1.4,2.2,3.2];
+  let grupos=[], horY=0;
+  function noChao(sx, sy){                                   // raio da tela → plano y=0
+    const a=(sx-CX)/F, b=-(sy-CY)/F;
+    const dy = FWD[1] + a*RGT[1] + b*UPV[1];
+    if(dy > -1e-4) return null;                              // acima do horizonte
+    const k = -EYE[1]/dy;
+    if(k > 27) return null;                                  // longe demais para render lâmina
+    return [ EYE[0] + k*(FWD[0]+a*RGT[0]+b*UPV[0]), EYE[2] + k*(FWD[2]+a*RGT[2]+b*UPV[2]), k ];
+  }
+  function semear(){
+    horY = proj(0,0,-900)[1];
+    grupos = TONS.flatMap(c => LARG.map(l => ({ cor:c, lw:l*DPR, atras:[], frente:[] })));
+    const y0 = Math.max(horY+2, 0), faixa = (H+14) - y0;
+    if(faixa <= 0) return;
+    const alvo = Math.round(Math.min(2200, (W+20)*faixa/(52*DPR*DPR)) * o.grama);
+    let seed=20260804, feitas=0, tent=0;
+    const rnd=()=>{ seed=(seed*1664525+1013904223)>>>0; return seed/4294967296; };
+    while(feitas < alvo && tent++ < alvo*8){
+      const g = noChao(-10 + rnd()*(W+20), y0 + rnd()*faixa);
+      if(!g) continue;
+      feitas++;
+      const k = g[2];
+      const lam = {
+        x:g[0], z:g[1],
+        h:(0.040 + rnd()*0.055)*Math.min(1.85, 1 + 0.036*k),
+        rig: 0.55 + rnd()*0.85,
+        fase: rnd()*6.28,
+        pend: (rnd()-0.5)*0.55                               // inclinação de repouso
+      };
+      let ti = Math.round(rnd()*4);
+      if(k > 11) ti = Math.max(0, ti-1);                     // ao longe, tons mais fechados
+      const px = (0.011 + rnd()*0.010)*F/k;                  // espessura projetada
+      const li = px<1.1 ? 0 : px<1.8 ? 1 : px<2.8 ? 2 : 3;
+      const gr = grupos[ti*LARG.length + li];
+      (lam.z < -0.05 ? gr.atras : gr.frente).push(lam);
+    }
+  }
+
+  /* --- gramado: faixas de corte convergindo no horizonte ----------------- */
+  function chao(){
+    const hor = proj(0,0,-900)[1];
+    const g = ctx.createLinearGradient(0,hor,0,H);
+    g.addColorStop(0,'#152d1c'); g.addColorStop(0.32,'#1d4325'); g.addColorStop(0.70,'#20492a'); g.addColorStop(1,'#22502d');
+    ctx.fillStyle=g; ctx.fillRect(0,hor,W,H-hor);
+    for(let i=-8;i<8;i++){
+      if(i%2) continue;
+      const a=proj(i*1.85,0,-60), b=proj(i*1.85+1.85,0,-60), c=proj(i*1.85+1.85,0,5.4), d=proj(i*1.85,0,5.4);
+      ctx.fillStyle='rgba(255,255,255,.022)';
+      ctx.beginPath(); ctx.moveTo(a[0],a[1]); ctx.lineTo(b[0],b[1]); ctx.lineTo(c[0],c[1]); ctx.lineTo(d[0],d[1]); ctx.closePath(); ctx.fill();
+    }
+    // linha de fundo
+    ctx.strokeStyle='rgba(255,255,255,.16)'; ctx.lineWidth=Math.max(1,1.6*DPR);
+    const l0=proj(-11,0.005,0), l1=proj(11,0.005,0);
+    ctx.beginPath(); ctx.moveTo(l0[0],l0[1]); ctx.lineTo(l1[0],l1[1]); ctx.stroke();
+    // sombra suave sob a baliza
+    const c=proj(0,0,-DEEP*0.45), r=(proj(HW+0.7,0,-DEEP*0.45)[0]-proj(-HW-0.7,0,-DEEP*0.45)[0])*0.5;
+    const sg=ctx.createRadialGradient(c[0],c[1],0,c[0],c[1],r);
+    sg.addColorStop(0,'rgba(0,0,0,.42)'); sg.addColorStop(0.6,'rgba(0,0,0,.18)'); sg.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.save(); ctx.translate(c[0],c[1]); ctx.scale(1,0.19); ctx.translate(-c[0],-c[1]);
+    ctx.fillStyle=sg; ctx.beginPath(); ctx.arc(c[0],c[1],r,0,6.2832); ctx.fill(); ctx.restore();
+  }
+
+  /* --- grama: curva quadrática por lâmina, ponta puxada pelo vento ------- */
+  function grama(t, campo){
+    ctx.lineCap='round';
+    for(const g of grupos){
+      const lista = g[campo];
+      if(!lista.length) continue;
+      ctx.strokeStyle = g.cor; ctx.lineWidth = g.lw;
+      ctx.beginPath();
+      for(const b of lista){
+        const w  = vento(b.x, b.z, t + b.fase*0.05)*o.vento/b.rig;
+        const dx = (WDX*w + b.pend)*b.h*0.85, dz = (WDZ*w + b.pend*0.4)*b.h*0.85;
+        const hy = b.h*(0.98 - 0.22*Math.abs(w));
+        const p0 = proj(b.x, 0, b.z);
+        const p1 = proj(b.x+dx*0.30, hy*0.58, b.z+dz*0.30);
+        const p2 = proj(b.x+dx, hy, b.z+dz);
+        ctx.moveTo(p0[0], p0[1]);
+        ctx.quadraticCurveTo(p1[0], p1[1], p2[0], p2[1]);
+      }
+      ctx.stroke();
+    }
+  }
+
+  /* --- rede: grades projetadas, deslocadas por um "bojo" × vento --------- */
+  const NU=23, NV=13, SU=10, SV=9;
+  const gridFundo=[], gridLat=[[],[]];
+  function malha(t){
+    const amp = 0.30*o.vento;
+    for(let j=0;j<NV;j++){                                   // painel do fundo
+      const v=j/(NV-1), pr=perfil(v);
+      for(let i=0;i<NU;i++){
+        const u=i/(NU-1), x=-HW+GW*u;
+        const bojo = Math.sin(Math.PI*u)*Math.sin(Math.PI*Math.min(v*1.12,1));
+        const w = vento(x, pr[0], t)*amp*bojo;
+        gridFundo[j*NU+i] = proj(x + w*0.30, pr[1] + w*0.22, pr[0] + w*0.92);
+      }
+    }
+    for(let s=0;s<2;s++){                                    // painéis laterais
+      const sx = s? HW : -HW;
+      for(let i=0;i<SU;i++){
+        const v=i/(SU-1), pr=perfil(v);
+        for(let j=0;j<SV;j++){
+          const f=j/(SV-1), y=pr[1]*f;
+          const bojo = Math.sin(Math.PI*v)*Math.sin(Math.PI*f);
+          const w = vento(sx, pr[0], t)*amp*bojo*0.8;
+          gridLat[s][i*SV+j] = proj(sx + w*(s?0.95:-0.95), y + w*0.10, pr[0] + w*0.20);
+        }
+      }
+    }
+  }
+  function tracar(pts){
+    ctx.beginPath(); ctx.moveTo(pts[0][0],pts[0][1]);
+    for(let i=1;i<pts.length;i++) ctx.lineTo(pts[i][0],pts[i][1]);
+    ctx.stroke();
+  }
+  function rede(){
+    ctx.lineWidth = Math.max(0.6, 0.95*DPR);
+    ctx.lineJoin='round';
+    for(let s=0;s<2;s++){                                    // laterais primeiro (mais ao fundo)
+      ctx.strokeStyle = s? 'rgba(226,240,232,.24)' : 'rgba(226,240,232,.32)';
+      for(let i=0;i<SU;i++){ const c=[]; for(let j=0;j<SV;j++) c.push(gridLat[s][i*SV+j]); tracar(c); }
+      for(let j=0;j<SV;j++){ const r=[]; for(let i=0;i<SU;i++) r.push(gridLat[s][i*SV+j]); tracar(r); }
+    }
+    ctx.strokeStyle='rgba(232,244,236,.38)';
+    for(let i=0;i<NU;i++){ const c=[]; for(let j=0;j<NV;j++) c.push(gridFundo[j*NU+i]); tracar(c); }
+    for(let j=0;j<NV;j++){ const r=[]; for(let i=0;i<NU;i++) r.push(gridFundo[j*NU+i]); tracar(r); }
+  }
+
+  /* --- estrutura: traves e barras, espessura por profundidade ------------ */
+  function tubo(a, b, esp, cor, passos){
+    ctx.strokeStyle=cor; ctx.lineCap='round';
+    for(let k=0;k<passos;k++){
+      const t0=k/passos, t1=(k+1)/passos;
+      const p=proj(a[0]+(b[0]-a[0])*t0, a[1]+(b[1]-a[1])*t0, a[2]+(b[2]-a[2])*t0);
+      const q=proj(a[0]+(b[0]-a[0])*t1, a[1]+(b[1]-a[1])*t1, a[2]+(b[2]-a[2])*t1);
+      ctx.lineWidth = Math.max(1, esp*F/((p[2]+q[2])*0.5));
+      ctx.beginPath(); ctx.moveTo(p[0],p[1]); ctx.lineTo(q[0],q[1]); ctx.stroke();
+    }
+  }
+  function estrutura(){
+    tubo([-HW,0.02,-DEEP],[ HW,0.02,-DEEP], 0.042,'rgba(214,228,220,.45)', 8);   // barra de fundo
+    tubo([-HW,0.02,0],[-HW,0.02,-DEEP], 0.05,'rgba(214,228,220,.45)', 5);
+    tubo([ HW,0.02,0],[ HW,0.02,-DEEP], 0.05,'rgba(214,228,220,.45)', 5);
+    tubo([-HW,0,0],[-HW,GH,0], 0.12,'#eef4f0', 3);                               // traves
+    tubo([ HW,0,0],[ HW,GH,0], 0.12,'#dfe8e3', 3);
+    tubo([-HW,GH,0],[ HW,GH,0], 0.12,'#eef4f0', 14);                             // travessão
+    tubo([-HW,GH+0.035,0],[HW,GH+0.035,0], 0.03,'rgba(255,255,255,.55)', 14);    // brilho superior
+  }
+
+  /* --- laço ------------------------------------------------------------- */
+  function medir(){
+    const r = canvas.getBoundingClientRect();
+    DPR = Math.min(window.devicePixelRatio||1, 2);
+    W = Math.max(2, Math.round(r.width*DPR)); H = Math.max(2, Math.round(r.height*DPR));
+    if(canvas.width!==W || canvas.height!==H){
+      canvas.width=W; canvas.height=H;
+      F=1; CX=0; CY=0;                                   // mede a baliza com F unitário
+      let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;
+      for(const q of [[-HW,0,0],[HW,0,0],[-HW,GH,0],[HW,GH,0],[-HW,0,-DEEP],[HW,0,-DEEP]]){
+        const s=proj(q[0],q[1],q[2]);
+        if(s[0]<x0)x0=s[0]; if(s[0]>x1)x1=s[0]; if(s[1]<y0)y0=s[1]; if(s[1]>y1)y1=s[1];
+      }
+      F  = Math.min(W*0.88/(x1-x0), H*o.altura/(y1-y0));
+      CX = W*0.5 - (x0+x1)*0.5*F;
+      CY = H*o.topo - y0*F;
+      semear();
+      if(o.aoRedimensionar) o.aoRedimensionar();             // reposiciona os pontos por cima
+    }
+  }
+  function desenhar(t){
+    medir();
+    ctx.clearRect(0,0,W,H);
+    chao();
+    grama(t, 'atras');           // grama atrás da linha de fundo
+    malha(t); rede(); estrutura();
+    grama(t, 'frente');          // grama à frente cobre a base das traves
+  }
+
+  let raf=0, t0=null, visivel=true;
+  const parado = o.estatico || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function frame(ms){
+    if(t0===null) t0=ms;
+    desenhar((ms-t0)/1000);
+    raf = visivel && !parado ? requestAnimationFrame(frame) : 0;
+  }
+  if(parado){ requestAnimationFrame(()=>desenhar(3.2)); }
+  else{
+    new IntersectionObserver(es=>{                            // pausa fora da tela
+      visivel = es[0].isIntersecting;
+      if(visivel && !raf) raf = requestAnimationFrame(frame);
+    },{threshold:0.01}).observe(canvas);
+  }
+  addEventListener('resize', ()=>{ if(!raf) requestAnimationFrame(()=>desenhar(3.2)); });
+  return {
+    /* ponto do plano da BOCA do gol em px CSS: x 0..1 (esq→dir), y 0..1 (chão→travessão) */
+    boca(x,y){ const q=proj(-HW+GW*x, GH*y, 0); return [q[0]/DPR, q[1]/DPR]; },
+    caixa(){ return [W/DPR, H/DPR]; },
+    destruir(){ cancelAnimationFrame(raf); raf=0; visivel=false; }
+  };
+}
+
+
+/* ========== RENDER: FICHA TÉCNICA ========== */
+function renderProfile(){
+  const p = selected;
+  const history = HISTORY_BY_ID.get(p.player_id);
+  const [prevPeriod, prevValue] = history.at(-2);
+  const diff = Math.round((p.market_value_millions - prevValue) * 10) / 10;
+  const since = parsePeriod(prevPeriod).text;
+  const change = `${fmt(Math.abs(diff), 1)} mi (${fmt(Math.abs(diff / prevValue * 100), 1)}%) desde ${since}`;
+  const trend =
+    diff > 0 ? `<p class="trend trend-up">${icon('up')}Valorizou ${change}</p>` :
+    diff < 0 ? `<p class="trend trend-down">${icon('down')}Desvalorizou ${change}</p>` :
+               `<p class="trend">${icon('same')}Sem alteração desde ${since}</p>`;
+
+  /* "Vencido" é relativo ao período mais recente dos dados, não à data de hoje */
+  const contract = parsePeriod(p.contract_until);
+  const contractText = contract.index < parsePeriod(LAST_PERIOD).index
+    ? `<span class="expired">Venceu em ${contract.text}</span>`
+    : `Até ${contract.text}`;
+
+  $('profile-card').innerHTML = `
+    <h2 class="label">Ficha técnica</h2>
+    <div class="card-body">
+      <div class="identity">
+        ${avatar(p, 'avatar-md')}
+        <div>
+          <p class="identity-name">${p.player_name}</p>
+          <p class="identity-role">${POSITIONS[p.position].label}</p>
+          <p class="identity-role">${[['height_cm', ' m'], ['weight_kg', ' kg'], ['age', ' anos']].map(([key, unit]) => `<span class="metric metric-inline">${metricHit(key, METRICS[key].text(p) + unit)}</span>`).join(' · ')}</p>
+        </div>
+      </div>
+      <dl class="grid-2">
+        ${stat("Clube", `<span class="with-crest">${crest(p.club_name, "crest-sm")}${p.club_name}</span>`)}
+        ${metricStat('contract_until', 'Contrato', contractText)}
+      </dl>
+      <div class="market divided">
+        <dl>${metricStat('market_value_millions', 'Valor de mercado atual', `${fmt(p.market_value_millions, 1)}<span class="unit">&nbsp;mi</span>`, 'stat-value-lg num')}</dl>
+        ${trend}
+      </div>
+      <div id="market-chart"></div>
+      <table class="sr-only">
+        <caption>Histórico do valor de mercado de ${p.player_name}, em milhões</caption>
+        ${history.map(([period, value]) => `<tr><th scope="row">${parsePeriod(period).text}</th><td>${fmt(value, 1)}</td></tr>`).join('')}
+      </table>
+    </div>`;
+  renderMarketChart();
+}
+
+/* Escala do eixo Y: passo "redondo" que cobre os valores em no máximo 4 intervalos */
+function niceScale(values){
+  const min = Math.min(...values), max = Math.max(...values);
+  for (const step of [1, 2, 5, 10, 20, 25, 50, 100, 200, 500]){
+    const lo = Math.floor(min / step) * step;
+    const hi = Math.max(Math.ceil(max / step) * step, lo + step);
+    if ((hi - lo) / step <= 4) return {lo, hi, step};
+  }
+}
+
+function renderMarketChart(){
+  const host = $('market-chart');
+  const W = host.clientWidth, H = 200;
+  const box = {left:42, right:W - 16, top:20, bottom:H - 50};
+  const points = HISTORY_BY_ID.get(selected.player_id).map(([period, value]) => ({...parsePeriod(period), value}));
+  const {lo, hi, step} = niceScale(points.map(p => p.value));
+  const first = points[0].index, last = points.at(-1).index;
+  /* X proporcional ao tempo: os períodos do histórico não são igualmente espaçados */
+  points.forEach(p => {
+    p.x = box.left + 14 + (p.index - first) / (last - first) * (box.right - box.left - 14);
+    p.y = box.bottom - (p.value - lo) / (hi - lo) * (box.bottom - box.top);
+  });
+
+  let grid = '';
+  for (let v = lo; v <= hi; v += step){
+    const y = box.bottom - (v - lo) / (hi - lo) * (box.bottom - box.top);
+    grid += `<line class="chart-grid" x1="${box.left}" x2="${W}" y1="${y}" y2="${y}"/>
+      <text class="plot-text" x="${box.left - 6}" y="${y + 3.5}" text-anchor="end">${fmt(v)}</text>`;
+  }
+  const middleY = (box.top + box.bottom) / 2;
+  const axes = `
+    <text class="plot-text" transform="translate(9 ${middleY}) rotate(-90)" text-anchor="middle">Valor no período (mi)</text>
+    <text class="plot-text" x="${(box.left + W) / 2}" y="${H - 4}" text-anchor="middle">Período de registro</text>
+    ${points.map(p => `
+      <text class="plot-text plot-caps" x="${p.x}" y="${box.bottom + 16}" text-anchor="middle">${p.month}</text>
+      <text class="plot-text" x="${p.x}" y="${box.bottom + 28}" text-anchor="middle">${p.year}</text>`).join('')}`;
+  /* O valor fica acima do marcador; num vale da linha, desce para não ser cortado por ela */
+  const values = points.map((p, i) => {
+    const valley = i > 0 && points[i - 1].y < p.y && (!points[i + 1] || points[i + 1].y < p.y);
+    const y = valley && p.y + 18 < box.bottom ? p.y + 18 : p.y - 11;
+    return `<text class="plot-text chart-value" x="${p.x}" y="${y}" text-anchor="middle">${fmt(p.value, 1)}</text>`;
+  }).join('');
+
+  host.innerHTML = `
+    <svg class="plot" viewBox="0 0 ${W} ${H}" tabindex="0" role="img" aria-label="Histórico do valor de mercado, de ${points[0].text} a ${points.at(-1).text}">
+      ${grid}${axes}
+      <polyline class="chart-line" points="${points.map(p => `${p.x},${p.y}`).join(' ')}"/>
+      ${points.map(p => `<circle class="chart-dot" cx="${p.x}" cy="${p.y}" r="5"/>`).join('')}
+      ${values}
+      <g class="plot-hover"></g>
+    </svg>`;
+
+  const items = points.map(p => ({x:p.x, y:p.y, title:p.text, value:`${fmt(p.value, 1)} mi`}));
+  addTooltip(host.firstElementChild, items, {
+    start:items.length - 1,
+    pick:x => nearest(items, item => Math.abs(item.x - x)),
+    marker:item => `<line class="chart-cross" x1="${item.x}" x2="${item.x}" y1="${box.top}" y2="${box.bottom}"/>
+      <circle class="chart-dot" cx="${item.x}" cy="${item.y}" r="7"/>`,
+  });
+  glidePoints(host, points);
+}
+
+/* ========== RENDER: PERFIL DE DESEMPENHO ========== */
+/* Ponto do círculo: ângulo em graus, 0 no alto, sentido horário */
+const polar = (cx, cy, radius, angle) => {
+  const rad = (angle - 90) * Math.PI / 180;
+  return [cx + radius * Math.cos(rad), cy + radius * Math.sin(rad)];
+};
+
+/* Medidor em semicírculo de 0 a 100%. limits: onde começam as faixas média e alta.
+   total = 0 (ex.: goleiro sem chutes) não tem precisão a calcular, então mostra "—" */
+function gauge(key, title, pct, total, [mid, high]){
+  const cx = 85, cy = 80, radius = 56;
+  const angle = value => value * 1.8 - 90;
+  const at = (value, r) => polar(cx, cy, r, angle(value)).map(n => n.toFixed(1)).join(' ');
+  const level = !total ? null : pct < mid ? 'low' : pct < high ? 'mid' : 'high';
+  const zones = [['low', 0, mid - 1], ['mid', mid + 1, high - 1], ['high', high + 1, 100]];
+  const words = {low:'Baixa', mid:'Média', high:'Alta'};
+  return `
+    <div class="gauge metric">
+      ${metricHit(key)}
+      <span class="label">${title}</span>
+      <svg viewBox="0 0 170 92" role="img" aria-label="${title}: ${level ? `${fmt(pct, 1)}%, ${words[level].toLowerCase()}` : 'sem tentativas'}">
+        ${zones.map(([name, from, to]) => `<path class="gauge-zone gauge-${name} ${name === level ? 'gauge-zone-on' : ''}" d="M${at(from, radius)}A${radius} ${radius} 0 0 1 ${at(to, radius)}"/>`).join('')}
+        ${[mid, high].map(value => {
+          const [x, y] = polar(cx, cy, radius + 13, angle(value));
+          return `<text class="plot-text" x="${x}" y="${y + 2}" text-anchor="${value < 45 ? 'end' : 'start'}">${value}</text>`;
+        }).join('')}
+        ${level ? ['gauge-mark-ring', 'gauge-mark'].map(name => `<path class="${name}" d="M${at(pct, radius - 6)}L${at(pct, radius + 6)}"/>`).join('') : ''}
+        <text class="gauge-value" x="${cx}" y="${cy - 10}" text-anchor="middle">${level ? `${fmt(pct, 1)}%` : '—'}</text>
+        <text class="plot-text plot-caps" x="${cx}" y="${cy + 8}" text-anchor="middle">${level ? words[level] : 'Sem tentativas'}</text>
+      </svg>
+    </div>`;
+}
+
+const precision = (keys, totalLabel, total, hitLabel, hit, title, pct, limits) => `
+  <div class="precision divided">
+    <dl class="precision-counts">
+      ${metricStat(keys[0], totalLabel, fmt(total), 'num')}
+      ${metricStat(keys[1], hitLabel, fmt(hit), 'num')}
+    </dl>
+    ${gauge(keys[2], title, pct, total, limits)}
+  </div>`;
+
+function renderPerformance(){
+  const p = selected;
+  $('performance-card').innerHTML = `
+    <h2 class="label">Perfil de Desempenho</h2>
+    <div class="card-body">
+      <div class="rating metric">
+        <span class="label">Rating geral</span>
+        <span class="rating-value num">${metricHit('rating', fmt(p.rating, 1))}</span>
+      </div>
+      <div id="radar"></div>
+      ${precision(['shots_total', 'shots_on_target', 'shot_accuracy_pct'], 'Chutes totais', p.shots_total, 'Chutes no alvo', p.shots_on_target, 'Precisão de chute', p.shot_accuracy_pct, PRECISION_LIMITS.shot)}
+      ${precision(['passes_total', 'passes_completed', 'pass_accuracy_pct'], 'Passes totais', p.passes_total, 'Passes certos', p.passes_completed, 'Precisão de passe', p.pass_accuracy_pct, PRECISION_LIMITS.pass)}
+    </div>`;
+  renderRadar();
+}
+
+/* Malha e eixos, comuns ao radar do perfil e ao da comparação. labelShift: ajuste vertical de cada rótulo;
+   axis.at(jogador): ponto do jogador naquele eixo */
+function radarBase(cx, cy, radius, labelShift){
+  const corner = (share, i) => polar(cx, cy, radius * share, i * 60);
+  const ring = share => RADAR_AXES.map((_, i) => corner(share, i).join()).join(' ');
+  return {
+    grid:`<polygon class="radar-back" points="${ring(1)}"/>
+      ${[.25, .5, .75, 1].map(share => `<polygon class="radar-grid" points="${ring(share)}"/>`).join('')}
+      ${RADAR_AXES.map((_, i) => `<line class="radar-grid" x1="${cx}" y1="${cy}" x2="${corner(1, i)[0]}" y2="${corner(1, i)[1]}"/>`).join('')}`,
+    axes:RADAR_AXES.map(({key, label}, i) => {
+      const [labelX, labelY] = polar(cx, cy, radius + 10, i * 60);
+      return {key, label, title:label, labelX, labelY:labelY + labelShift[i],
+        anchor:['middle', 'start', 'start', 'middle', 'end', 'end'][i],
+        at:p => corner(p[key] / RADAR_MAX[key], i)};
+    }),
+  };
+}
+
+function renderRadar(){
+  const host = $('radar');
+  const W = host.clientWidth, H = 218;
+  const base = radarBase(W / 2, H / 2, 75, [-14, -3, -3, 10, -3, -3]);
+  const axes = base.axes.map(axis => {
+    const [x, y] = axis.at(selected), text = fmt(selected[axis.key]);
+    return {...axis, x, y, text, value:`${text} · maior: ${fmt(RADAR_MAX[axis.key])}`};
+  });
+  host.innerHTML = `
+    <svg class="plot" viewBox="0 0 ${W} ${H}" tabindex="0" role="group" aria-label="Radar: ${axes.map(a => `${a.label} ${a.value}`).join('; ')}">
+      ${base.grid}
+      <polygon class="radar-area" points="${axes.map(a => `${a.x},${a.y}`).join(' ')}"/>
+      ${axes.map(a => `<circle class="chart-dot" cx="${a.x}" cy="${a.y}" r="4"/>
+        <g class="radar-metric" data-metric="${a.key}" tabindex="0" role="button" aria-label="${a.label}: ${a.text}. Ordenar ranking por ${METRICS[a.key].name}">
+        <rect x="${a.labelX - {start:6, middle:43, end:80}[a.anchor]}" y="${a.labelY - 13}" width="86" height="32" rx="9"/>
+        <text class="plot-text" x="${a.labelX}" y="${a.labelY}" text-anchor="${a.anchor}">${a.label}</text>
+        <text class="radar-value" x="${a.labelX}" y="${a.labelY + 14}" text-anchor="${a.anchor}">${a.text}</text></g>`).join('')}
+      <g class="plot-hover"></g>
+    </svg>`;
+  /* O ponteiro escolhe o eixo pela direção, então basta passar perto do rótulo */
+  addTooltip(host.firstElementChild, axes, {
+    pick:(x, y) => nearest(axes, a => Math.hypot(a.labelX - x, a.labelY - y)),
+    marker:a => `<circle class="chart-dot" cx="${a.x}" cy="${a.y}" r="7"/>`,
+  });
+  glidePoints(host, axes);
+}
+
+/* ========== RENDER: MAPA DE PRESENÇA ========== */
+const GRID = {cols:21, rows:15}; /* múltiplos de 3, para as 9 regiões caírem em células inteiras */
+
+function presenceOf(p){
+  const secondary = p.secondary_positions.split(';').filter(Boolean);
+  const spots = [
+    ...PRESENCE_SPOTS[p.position],
+    ...secondary.flatMap(code => PRESENCE_SPOTS[code].map(([x, y, rx, ry, weight]) => [x, y, rx, ry, weight * .3])),
+  ];
+  const shift = Math.min(Math.max((offenseShare(p) - OFFENSE_AVG[p.position]) * .5, -.08), .08);
+  const cells = [];
+  for (let row = 0; row < GRID.rows; row++){
+    for (let col = 0; col < GRID.cols; col++){
+      const cx = (col + .5) / GRID.cols, cy = (row + .5) / GRID.rows;
+      const value = spots.reduce((sum, [x, y, rx, ry, weight]) =>
+        sum + weight * Math.exp(-(((cx - x - shift) / rx) ** 2 + ((cy - y) / ry) ** 2) / 2), 0);
+      cells.push({col, row, value, zone:Math.floor(row / GRID.rows * 3) * 3 + Math.floor(col / GRID.cols * 3)});
+    }
+  }
+  const max = Math.max(...cells.map(c => c.value)), total = cells.reduce((sum, c) => sum + c.value, 0);
+  const zones = Array.from({length:9}, (_, i) => ({
+    name:`${THIRDS[i % 3]}, ${LANES[Math.floor(i / 3)]}`,
+    share:cells.filter(c => c.zone === i).reduce((sum, c) => sum + c.value, 0) / total * 100,
+  }));
+  return {cells:cells.map(c => ({...c, level:c.value / max})), zones};
+}
+
+/* O card é montado uma vez só; ao trocar de jogador, apenas o conteúdo muda e o campo segue flutuando */
+let field3D = null;
+function renderPresence(){
+  const {cells, zones} = presenceOf(selected);
+  const top = zones.reduce((best, zone) => zone.share > best.share ? zone : best);
+  const showZone = (label, zone) => {
+    $('presence-zone').innerHTML = stat(label, `${zone.name} · ${fmt(zone.share)}%`);
+  };
+  if (!field3D){
+    $('presence-card').innerHTML = `
+      ${cardHead('Mapa de Presença', 'Estimado pela posição')}
+      <div class="pitch" id="pitch">
+        <div class="campo3d" role="img" aria-label="Campo em 3D com a presença estimada do jogador"></div>
+        <span class="pitch-end pitch-attack label">Ataque</span>
+        <span class="pitch-end pitch-defense label">Defesa</span>
+      </div>
+      <div class="presence-foot">
+        <dl id="presence-zone"></dl>
+        <div class="heat-scale label" aria-hidden="true">Menos<span class="heat-ramp"></span>Mais</div>
+      </div>
+      <table class="sr-only" id="presence-table"></table>`;
+    field3D = campo3D($('pitch').querySelector('.campo3d'), {cols:GRID.rows, rows:GRID.cols});
+  }
+
+  /* A grade tem o ataque à direita; o campo 3D, no alto: gira um quarto de volta */
+  field3D.pintar(Array.from({length:cells.length}, (_, i) => {
+    const across = i % GRID.rows, along = GRID.cols - 1 - Math.floor(i / GRID.rows);
+    return cells[across * GRID.cols + along].level;
+  }));
+  $('pitch').querySelector('.c3-zonas').innerHTML = [2, 1, 0].flatMap(third => [0, 1, 2].map(lane => `<i data-zone="${lane * 3 + third}"></i>`)).join('');
+  showZone('Região principal', top);
+  $('pitch').onpointerover = e => {
+    const zone = zones[e.target.dataset.zone];
+    showZone(zone ? 'Nesta região' : 'Região principal', zone ?? top);
+  };
+  $('pitch').onpointerleave = () => showZone('Região principal', top);
+  $('presence-table').innerHTML = `
+    <caption>Presença estimada de ${selected.player_name} por região do campo</caption>
+    ${zones.map(z => `<tr><th scope="row">${z.name}</th><td>${fmt(z.share)}%</td></tr>`).join('')}`;
+}
+
+/* ========== RENDER: COBRANÇAS DE PÊNALTI ========== */
+/* Cada resultado tem forma própria, além da cor: círculo, losango e X */
+function kickMark(type, x, y){
+  if (type === 'gol') return `<circle class="kick kick-gol" cx="${x}" cy="${y}" r="7"/>`;
+  if (type === 'defendido') return `<path class="kick kick-defendido" d="M${x} ${y - 8.5}l8.500 8.500l-8.500 8.500l-8.500 -8.500z"/>`;
+  const cross = `M${x - 5} ${y - 5}l10 10M${x + 5} ${y - 5}l-10 10`;
+  return `<path class="kick-fora-ring" d="${cross}"/><path class="kick-fora" d="${cross}"/>`;
+}
+
+function kickPlace({type, x, y}){
+  if (type === 'fora') return y > 1 ? 'Por cima do gol' : x < 0 ? 'À esquerda do gol' : 'À direita do gol';
+  if (x >= 1 / 3 && x <= 2 / 3) return y > .5 ? 'No meio, alto' : 'No meio, baixo';
+  return `Canto ${y > .5 ? 'superior' : 'inferior'} ${x < .5 ? 'esquerdo' : 'direito'}`;
+}
+
+let goal3D = null;
+function renderPenalties(){
+  const kicks = KICKS_BY_ID.get(selected.player_id);
+  const count = type => kicks.filter(k => k.type === type).length;
+  if (!goal3D){
+    $('penalty-card').innerHTML = `
+      ${cardHead('Cobranças de Pênalti', 'Dados simulados')}
+      <dl class="grid-3" id="penalty-stats"></dl>
+      <div class="goal" id="goal">
+        <canvas class="goleira" aria-hidden="true"></canvas>
+        <div class="goal-marks" id="goal-marks"></div>
+      </div>
+      <ul class="legend" id="penalty-legend"></ul>
+      <ul class="sr-only" id="penalty-list"></ul>`;
+    goal3D = goleiraCard($('goal').querySelector('canvas'), {topo:.17, altura:.7, aoRedimensionar:() => renderKicks()});
+  }
+  $('penalty-stats').innerHTML = `
+    ${stat('Cobrados', kicks.length, 'stat-value-lg num')}
+    ${stat('Acertos', count('gol'), 'stat-value-lg num')}
+    ${stat('Erros/defesas', count('defendido') + count('fora'), 'stat-value-lg num')}`;
+  $('penalty-legend').innerHTML = Object.entries(KICKS).map(([type, {label}]) =>
+    `<li><svg viewBox="-10 -10 20 20" aria-hidden="true">${kickMark(type, 0, 0)}</svg>${label} <span class="num">${count(type)}</span></li>`).join('');
+  $('penalty-list').innerHTML = kicks.map(k => `<li>${KICKS[k.type].label}: ${kickPlace(k)}</li>`).join('');
+  renderKicks();
+}
+
+/* Marcas por cima do canvas, na perspectiva da goleira: boca(x, y) devolve o ponto na tela */
+function renderKicks(){
+  const [W, H] = goal3D?.caixa() ?? [0, 0];
+  if (W < 10) return; /* a goleira ainda não foi medida; ela chama de volta quando for */
+  const items = KICKS_BY_ID.get(selected.player_id).map(k => {
+    const [x, y] = goal3D.boca(k.x, k.y);
+    return {type:k.type, x, y, title:KICKS[k.type].label, value:kickPlace(k)};
+  });
+  $('goal-marks').innerHTML = `
+    <svg class="plot" viewBox="0 0 ${W} ${H}" tabindex="0" role="img" aria-label="Goleira em 3D com o destino de cada pênalti">
+      ${items.map(k => kickMark(k.type, k.x, k.y)).join('')}
+      ${items.length ? '' : `<text class="goal-empty" x="${W / 2}" y="${H / 2 + 5}" text-anchor="middle">Nenhum pênalti cobrado</text>`}
+      <g class="plot-hover"></g>
+    </svg>`;
+  if (!items.length) return;
+  const distance = (x, y) => item => Math.hypot(item.x - x, item.y - y);
+  addTooltip($('goal-marks').firstElementChild, items, {
+    pick:(x, y) => {
+      const i = nearest(items, distance(x, y));
+      return distance(x, y)(items[i]) < 24 ? i : -1;
+    },
+    marker:k => `<circle class="kick-focus" cx="${k.x}" cy="${k.y}" r="12"/>`,
+  });
+}
+
+/* ========== COMPARAÇÃO ENTRE DOIS JOGADORES ========== */
+/* O botão da barra tem três estados: Comparar → Cancelar (escolhendo no ranking) → Encerrar comparação.
+   rival é o jogador pedido; shownRival, o que está na tela (as animações levam um até o outro) */
+let picking = false, rival = null, shownRival = null, switchingCompare = false;
+
+/* Números do Perfil de Desempenho, na mesma ordem de leitura do card */
+const COMPARE_METRICS = ['rating', 'goals', 'assists', 'shots_total', 'shots_on_target', 'shot_accuracy_pct',
+  'passes_total', 'passes_completed', 'pass_accuracy_pct', 'tackles', 'clearances'];
+
+/* Cada jogador tem cor e forma próprias: círculo azul e losango laranja */
+const seriesMark = (series, x, y, r) => series === 'a'
+  ? `<circle class="chart-dot series-a" cx="${x}" cy="${y}" r="${r}"/>`
+  : `<path class="chart-dot series-b" d="M${x} ${y - r - 1}l${r + 1} ${r + 1}l${-r - 1} ${r + 1}l${-r - 1} ${-r - 1}z"/>`;
+
+function renderCompare(){
+  const name = (p, series) => `
+    <p class="compare-name series-${series}">${series === 'b' ? p.player_name : ''}<svg viewBox="0 0 14 14" aria-hidden="true">${seriesMark(series, 7, 7, 5)}</svg>${series === 'a' ? p.player_name : ''}</p>`;
+  const cell = (text, series, wins) => `
+    <td class="series-${series}"><span class="compare-value num ${wins ? 'compare-win' : ''}">
+      ${wins && series === 'a' ? icon('higher') : ''}${text}${wins ? '<span class="sr-only"> (maior)</span>' : ''}${wins && series === 'b' ? icon('higher') : ''}
+    </span></td>`;
+  $('compare-card').setAttribute('aria-label', `Comparação entre ${selected.player_name} e ${shownRival.player_name}`);
+  $('compare-card').innerHTML = `
+    <h2 class="label">Perfil de Desempenho</h2>
+    <div class="compare-head">
+      ${name(selected, 'a')}
+      ${name(shownRival, 'b')}
+    </div>
+    <div class="card-body">
+      <div class="compare-radar" id="compare-radar"></div>
+      <table class="compare-table">
+        <thead><tr>${[selected.player_name, 'Métrica', shownRival.player_name].map(text => `<th scope="col"><span class="sr-only">${text}</span></th>`).join('')}</tr></thead>
+        <tbody>${COMPARE_METRICS.map(key => {
+          const {name:label, text} = METRICS[key];
+          const [a, b] = [selected, shownRival].map(p => metricValue(key, p));
+          const missing = a === null || b === null;
+          const tie = !missing && text(selected) === text(shownRival); /* igual para quem lê: compara o valor arredondado */
+          return `<tr class="${tie ? 'compare-tie' : ''}">
+            ${cell(text(selected), 'a', !missing && !tie && a > b)}
+            <th class="label" scope="row">${label}${tie ? ' · igual' : missing ? ' · sem dado' : ''}</th>
+            ${cell(text(shownRival), 'b', !missing && !tie && b > a)}
+          </tr>`;
+        }).join('')}</tbody>
+      </table>
+    </div>`;
+  renderCompareRadar();
+}
+
+function renderCompareRadar(){
+  const host = $('compare-radar');
+  const W = host.clientWidth, H = host.clientHeight;
+  if (!W) return;
+  const pair = [[selected, 'a'], [shownRival, 'b']];
+  const {grid, axes} = radarBase(W / 2, H / 2, Math.min(H / 2 - 26, W / 2 - 80), [-2, 3, 3, 10, 3, 3]);
+  const items = axes.map(axis => {
+    const points = pair.map(([p, series]) => [series, ...axis.at(p)]);
+    const [, x, y] = pair[0][0][axis.key] >= pair[1][0][axis.key] ? points[0] : points[1];
+    return {...axis, x, y, points, value:pair.map(([p]) => `${p.player_name} ${fmt(p[axis.key])}`).join(' · ')};
+  });
+  host.innerHTML = `
+    <svg class="plot" viewBox="0 0 ${W} ${H}" tabindex="0" role="img" aria-label="Radar com os dois jogadores sobrepostos: ${items.map(a => `${a.label}: ${a.value}`).join('; ')}">
+      ${grid}
+      ${pair.map(([, series], i) => `<polygon class="radar-area series-${series}" points="${items.map(a => a.points[i].slice(1).join()).join(' ')}"/>`).join('')}
+      ${items.map(a => `${a.points.map(([series, x, y]) => seriesMark(series, x, y, 4)).join('')}
+        <text class="plot-text" x="${a.labelX}" y="${a.labelY}" text-anchor="${a.anchor}">${a.label}</text>`).join('')}
+      <g class="plot-hover"></g>
+    </svg>`;
+  addTooltip(host.firstElementChild, items, {
+    pick:(x, y) => nearest(items, a => Math.hypot(a.labelX - x, a.labelY - y)),
+    marker:a => a.points.map(([series, x, y]) => seriesMark(series, x, y, 6)).join(''),
+  });
+}
+
+function setPicking(on){
+  picking = on;
+  $('compare-hint').textContent = on ? `Escolha no ranking quem será comparado com ${selected.player_name}` : '';
+  $('compare-label').textContent = rival ? 'Encerrar comparação' : on ? 'Cancelar' : 'Comparar';
+  $('compare-button').classList.toggle('active', on || rival !== null);
+  markSelected();
+}
+
+/* Desliza um bloco para fora da tela ou de volta ao lugar */
+const slide = (el, offset, show, delay = 0) => el.animate(
+  {transform:show ? [offset, 'none'] : ['none', offset]},
+  {duration:show ? 700 : 450, delay, fill:show ? 'backwards' : 'forwards', easing:show ? 'cubic-bezier(.16,.9,.3,1)' : 'cubic-bezier(.5,0,.9,.5)'});
+
+/* Dois quadros: tempo de o navegador montar o que mudou, para o movimento não começar engasgado */
+const settle = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+
+/* Leva a tela até o rival pedido (ou de volta ao dashboard). Em sequência: o que sai desliza para fora, a
+   grade muda, e então a carta atual vai até o novo lugar enquanto o que entra desliza para dentro */
+async function syncCompare(){
+  if (switchingCompare) return;
+  switchingCompare = true;
+  const app = document.querySelector('.app'), stage = document.querySelector('.holo-stage');
+  const below = 'translateY(100dvh)';
+  const moveDashboard = show => [
+    slide(document.querySelector('.sidebar-left'), 'translateX(-110%)', show),
+    slide(document.querySelector('.sidebar-right'), 'translateX(110%)', show),
+    slide(document.querySelector('.ranking'), below, show),
+    ...[...document.querySelectorAll('.search,.filters')].map(el => el.animate({opacity:show ? [0, 1] : [1, 0]}, {duration:300, fill:show ? 'none' : 'forwards'})),
+  ];
+  const moveCompare = show => [slide($('compare-card'), below, show), slide($('rival-stage'), below, show, show ? 120 : 0)];
+  while (shownRival !== rival){
+    const next = rival, calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+    await (next && photoReady(next));
+    app.classList.add('sliding');
+    if (!calm) await settle();
+    const leaving = calm ? [] : (shownRival ? moveCompare : moveDashboard)(false);
+    await Promise.all(leaving.map(animation => animation.finished));
+    const from = stage.getBoundingClientRect();
+    shownRival = next;
+    app.classList.toggle('comparing', next !== null);
+    $('compare-card').hidden = $('rival-stage').hidden = next === null;
+    setPicking(false);
+    if (next){
+      renderHolo(next, $('rival-stage').querySelector('.holo'));
+      renderCompare();
+      $('compare-card').focus({preventScroll:true});
+    } else dispatchEvent(new Event('resize')); /* a goleira só se mede de novo com este evento quando está parada */
+    leaving.forEach(animation => animation.cancel());
+    scrollTo(0, 0); /* telas com rolagem: a comparação e o dashboard começam no alto */
+    if (calm) continue;
+    const entering = (next ? moveCompare : moveDashboard)(true);
+    const to = stage.getBoundingClientRect();
+    const dx = from.x + from.width / 2 - to.x - to.width / 2, dy = from.y + from.height / 2 - to.y - to.height / 2;
+    entering.push(stage.animate({transform:[`translate(${dx}px,${dy}px) scale(${from.width / to.width})`, 'none']}, {duration:700, easing:'cubic-bezier(.3,.7,.2,1)'}));
+    entering.forEach(animation => animation.pause()); /* todos no ponto de partida até a tela estar montada */
+    await settle();
+    entering.forEach(animation => animation.play());
+    await Promise.all(entering.map(animation => animation.finished));
+  }
+  app.classList.remove('sliding');
+  switchingCompare = false;
+}
+
+function setRival(player){
+  rival = player;
+  $('compare-label').textContent = player ? 'Encerrar comparação' : 'Comparar';
+  syncCompare();
+}
+
+/* ========== EVENTOS E INICIALIZAÇÃO ========== */
+function selectPlayer(id){
+  selected = RANKING.find(p => p.player_id === id);
+  markSelected();
+  /* Mantém a rolagem dos cards, para comparar a mesma informação entre jogadores */
+  const cards = [$('profile-card'), $('performance-card')];
+  const scrolls = cards.map(card => card.querySelector('.card-body')?.scrollTop ?? 0);
+  renderProfile();
+  renderPerformance();
+  cards.forEach((card, i) => { card.querySelector('.card-body').scrollTop = scrolls[i]; });
+  renderPresence();
+  renderPenalties();
+  markMetric();
+  swapHolo();
+}
+
+/* Em tela estreita os blocos ficam empilhados: leva o usuário até o que mudou */
+function scrollOnNarrow(el){
+  if (!matchMedia('(max-width:900px)').matches) return;
+  const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  el.scrollIntoView({behavior:calm ? 'auto' : 'smooth'});
+}
+
+document.querySelector('.field').addEventListener('click', e => {
+  const target = e.target.closest('[data-id]');
+  if (!target || switchingCompare) return;
+  if (picking){
+    setRival(RANKING.find(p => p.player_id === Number(target.dataset.id)));
+    return;
+  }
+  selectPlayer(Number(target.dataset.id));
+  scrollOnNarrow($('sidebar'));
+});
+
+/* Um só botão: abre a escolha, cancela ou encerra a comparação */
+function toggleCompare(){
+  if (rival) return setRival(null);
+  setPicking(!picking);
+  if (picking) scrollOnNarrow(document.querySelector('.ranking'));
+}
+$('compare-button').addEventListener('click', toggleCompare);
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || !(picking || rival)) return;
+  toggleCompare();
+  $('compare-button').focus();
+});
+
+/* A troca de jogador refaz as fichas: devolve o foco à mesma métrica, para quem navega pelo teclado */
+function sortByElement(el){
+  const {metric} = el.dataset;
+  sortBy(metric);
+  if (!el.isConnected) $('sidebar').querySelector(`${el.localName}[data-metric="${metric}"]`)?.focus({preventScroll:true});
+}
+
+/* Métricas da ficha e do perfil (inclusive as pontas do radar) */
+$('sidebar').addEventListener('click', e => {
+  const target = e.target.closest('[data-metric]');
+  if (!target) return;
+  sortByElement(target);
+  scrollOnNarrow(document.querySelector('.ranking'));
+});
+$('sidebar').addEventListener('keydown', e => { /* no SVG não há <button> nativo */
+  const target = e.target.closest('g[data-metric]');
+  if (!target || (e.key !== 'Enter' && e.key !== ' ')) return;
+  e.preventDefault();
+  sortByElement(target);
+});
+
+document.querySelector('.filters').addEventListener('click', e => {
+  const group = e.target.closest('[data-group]')?.dataset.group;
+  if (!group) return;
+  if (!view.groups.delete(group)) view.groups.add(group);
+  applyFilters();
+});
+$('club-button').addEventListener('click', () => toggleClubMenu($('club-menu').hidden));
+$('club-options').addEventListener('change', e => {
+  if (e.target.checked) view.clubs.add(e.target.value);
+  else view.clubs.delete(e.target.value);
+  applyFilters();
+});
+$('clear-filters').addEventListener('click', clearFilters);
+addEventListener('resize', () => { if (!$('club-menu').hidden) fitClubMenu(); });
+document.addEventListener('pointerdown', e => {
+  if (!$('club-filter').contains(e.target)) toggleClubMenu(false);
+});
+$('club-filter').addEventListener('focusout', e => {
+  if (e.relatedTarget && !$('club-filter').contains(e.relatedTarget)) toggleClubMenu(false);
+});
+$('club-filter').addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || $('club-menu').hidden) return;
+  e.stopPropagation(); /* fecha só a lista, não a comparação */
+  toggleClubMenu(false);
+  $('club-button').focus();
+});
+
+$('search').addEventListener('input', renderRanking);
+$('clear-all').addEventListener('click', () => {
+  $('search').value = '';
+  clearFilters();
+  $('search').focus();
+});
+
+/* Os desenhos são feitos em pixels reais: refaz quando a largura dos cards muda */
+let plotWidths = '';
+const redrawPlots = new ResizeObserver(() => {
+  const widths = ['market-chart', 'radar'].map(id => $(id).clientWidth).join();
+  if (widths === plotWidths || !$('radar').clientWidth) return; /* largura 0: cards escondidos pela comparação */
+  plotWidths = widths;
+  renderMarketChart();
+  renderRadar();
+  markMetric();
+});
+
+new ResizeObserver(() => { if (shownRival) renderCompareRadar(); }).observe($('compare-card'));
+
+document.querySelectorAll('.holo').forEach(holoCard);
+applyFilters();
+selectPlayer(selected.player_id);
+document.querySelectorAll('.card').forEach(card => redrawPlots.observe(card));
+</script>
+
+</body>
+</html>
