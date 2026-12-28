@@ -28,6 +28,7 @@ Baixe o `index.html` e abra no navegador. Não precisa de servidor nem de instal
 | `dados/` | Os dois CSVs de origem |
 | `imagens/` | Capturas de tela deste README |
 | `LICENSE` | Texto da GNU GPL versão 3 |
+| `CREDITOS.md` | Autor, licença e origem de cada foto |
 
 ## Como foi feito
 
@@ -37,4 +38,5 @@ Projeto de estudo em análise de dados e visualização, feito a partir de um cu
 
 - Distribuído sob a [GNU GPL versão 3](LICENSE).
 - O efeito da carta holográfica foi adaptado de [Pokémon Cards CSS](https://github.com/simeydotme/pokemon-cards-css), de Simon Goellner, também sob GPL-3.0.
-- Esta versão não inclui fotos nem brasões. O projeto não tem vínculo com clubes, atletas ou ligas.
+- As fotos vêm do Wikimedia Commons, com licenças Creative Commons próprias, diferentes da GPL do código. Autor, licença e link de cada uma estão em [CREDITOS.md](CREDITOS.md). Quem não tem foto livre aparece com as iniciais.
+- Não há brasões de clubes. O projeto não tem vínculo com clubes, atletas ou ligas.
